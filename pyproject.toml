@@ -1,0 +1,12 @@
+[project]
+name = "character-decompositoin"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.4.3",
+    "opencv-python>=4.13.0.92",
+    "requests>=2.32.5",
+    "selenium>=4.41.0",
+]
