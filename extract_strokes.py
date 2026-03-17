@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""用图像比对方式提取笔画差异部分"""
+import numpy as np
+import cv2
+from pathlib import Path
+
+PNG_DIR = Path("stroke_order_output/高_stroke_card.png")
+OUTPUT_DIR = Path("output")
+NUM_STROKES = 10
+COLORS = [
+    "#FF0000", "#FF7F00", "#FFFF00", "#00FF00", "#00FFFF",
+    "#0000FF", "#8B00FF", "#FF00FF", "#FF69B4", "#00CED1",
+]
+
+def find_diff(prev_img: np.ndarray, curr_img: np.ndarray) -> np.ndarray:
+    # 假設是 RGBA 圖片，使用 alpha 通道
+    if len(prev_img.shape) == 3 and prev_img.shape[2] == 4:
+        alpha_prev = prev_img[:,:,3]
+        alpha_curr = curr_img[:,:,3]
+    else:
+        alpha_prev = cv2.cvtColor(prev_img, cv2.COLOR_BGR2GRAY) if len(prev_img.shape) == 3 else prev_img
+        alpha_curr = cv2.cvtColor(curr_img, cv2.COLOR_BGR2GRAY) if len(curr_img.shape) == 3 else curr_img
+    
+    # 二值化
+    _, binary_prev = cv2.threshold(alpha_prev, 127, 255, cv2.THRESH_BINARY)
+    _, binary_curr = cv2.threshold(alpha_curr, 127, 255, cv2.THRESH_BINARY)
+    
+    diff = cv2.absdiff(binary_curr, binary_prev)
+    kernel = np.ones((3, 3), np.uint8)
+    diff = cv2.morphologyEx(diff, cv2.MORPH_CLOSE, kernel)
+    
+    return diff
+
+def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Path):
+    contours, _ = cv2.findContours(diff_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    paths_data = []
+    for contour in contours:
+        if cv2.contourArea(contour) < 10:
+            continue
+        epsilon = 0.5
+        approx = cv2.approxPolyDP(contour, epsilon, True)
+        if len(approx) < 3:
+            continue
+        d = f"M {approx[0][0][0]} {approx[0][0][1]}"
+        for point in approx[1:]:
+            d += f" L {point[0][0]} {point[0][1]}"
+        d += " Z"
+        paths_data.append(d)
+    
+    if not paths_data:
+        return 0
+    
+    svg_content = f'''<svg fill="{color_hex}" width="540" height="540" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 540">'''
+    for path_d in paths_data:
+        svg_content += f'<path d="{path_d}"/>\n'
+    svg_content += '</svg>'
+    output_path.write_text(svg_content, encoding="utf-8")
+    return len(contours)
+
+def main():
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    print("使用已轉換的 PNG 檔案 (RGBA)...")
+    
+    pngs = []
+    for i in range(1, NUM_STROKES + 1):
+        png_path = PNG_DIR / f"9ad8_{i:02d}.png"
+        if png_path.exists():
+            # 用 IMREAD_UNCHANGED 讀取 RGBA
+            img = cv2.imread(str(png_path), cv2.IMREAD_UNCHANGED)
+            pngs.append(img)
+            print(f"  找到: {png_path.name} (shape={img.shape})")
+        else:
+            print(f"  錯誤: 找不到 {png_path}")
+            return
+    
+    print("\n比對差異...")
+    for i in range(NUM_STROKES):
+        output_path = OUTPUT_DIR / f"高_stroke_{i+1:02d}.svg"
+        
+        if i == 0:
+            # 第一筆：取第一張圖的 alpha 通道
+            alpha = pngs[0][:,:,3] if len(pngs[0].shape) == 3 else pngs[0]
+            _, binary = cv2.threshold(alpha, 127, 255, cv2.THRESH_BINARY)
+            diff_mask = binary
+        else:
+            diff_mask = find_diff(pngs[i-1], pngs[i])
+        
+        num_contours = create_colored_stroke(diff_mask, COLORS[i], output_path)
+        pixel_count = cv2.countNonZero(diff_mask)
+        print(f"  產生: {output_path.name} (筆劃{i+1}, 像素差異: {pixel_count}, 輪廓數: {num_contours})")
+        
+        if pixel_count == 0:
+            print(f"    ⚠️ 警告: 筆劃 {i+1} 沒有差異區域!")
+    
+    print(f"\n完成！")
+
+if __name__ == "__main__":
+    main()
