@@ -4,194 +4,283 @@
 
 Usage:
     python download_stroke_order.py <字> [輸出目錄]
-    python download_stroke_order.py --id <ID> [輸出目錄]
+    python download_stroke_order.py --format <png|svg|pdf> <字> [輸出目錄]
 
 Examples:
     python download_stroke_order.py 高
     python download_stroke_order.py 高 ./output
-    python download_stroke_order.py --id 39640
+    python download_stroke_order.py --format svg 高
 """
 
 import argparse
 import os
-import requests
-from urllib.parse import quote
 from pathlib import Path
-import sys
-from typing import Optional
+from urllib.parse import quote
+
+import requests
+
+
+# ============================================================================
+# 常數定義
+# ============================================================================
 
 BASE_URL = "https://stroke-order.learningweb.moe.edu.tw"
-
-# 常用字 ID 對照表 (部分)
-CHAR_TO_ID = {
-    "高": 39640,
-    "一": 44877,
-    "二": 44878,
-    "三": 44879,
-    "大": 47784,
-    "小": 23567,
-    "中": 20013,
-    "水": 27700,
-    "火": 28779,
-    "木": 26408,
-    "土": 22303,
-    "金": 37329,
-    "人": 20154,
-    "口": 21475,
-    "日": 26085,
-    "月": 26376,
-    "山": 23665,
-    "石": 30707,
-    "田": 30000,
-    "目": 30446,
-}
+DEFAULT_OUTPUT_DIR = "./output"
+DEFAULT_FORMAT = "png"
+SUPPORTED_FORMATS = ["png", "svg", "pdf"]
 
 
-def get_char_id(char: str) -> Optional[int]:
-    """取得字的 ID"""
-    if char in CHAR_TO_ID:
-        return CHAR_TO_ID[char]
-    # 如果不在對照表，回傳一個預設值（通常會從網頁取得）
-    # 這裡我們先嘗試從 API 取得
-    return None
+# ============================================================================
+# 錯誤類別
+# ============================================================================
 
 
-def download_file(url: str, filepath: Path) -> bool:
-    """下載檔案"""
-    try:
-        response = requests.get(url, timeout=30)
-        response.raise_for_status()
+class DownloadError(Exception):
+    """下載過程中的自訂錯誤"""
 
-        # 檢查是否為錯誤訊息
-        if response.headers.get("Content-Type", "").startswith("text"):
-            print(f"  [警告] 伺服器回傳文字而非檔案: {filepath.name}")
+    pass
+
+
+class ValidationError(Exception):
+    """輸入驗證錯誤"""
+
+    pass
+
+
+# ============================================================================
+# 下載器類別 - 封裝所有下載邏輯，降低耦合度
+# ============================================================================
+
+
+class StrokeOrderDownloader:
+    """
+    教育部筆順學習網資源下載器
+
+    負責處理所有與筆順資源下載相關的邏輯，
+    將網路請求與主程式分離，提高可維護性。
+    """
+
+    def __init__(self, output_dir: Path):
+        """
+        初始化下載器
+
+        Args:
+            output_dir: 檔案輸出的目標目錄
+        """
+        self.output_dir = output_dir
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+
+    def _download_file(self, url: str, filepath: Path) -> bool:
+        """
+        通用檔案下載方法
+
+        Args:
+            url: 檔案網址
+            filepath: 儲存路徑
+
+        Returns:
+            是否下載成功
+        """
+        try:
+            response = requests.get(url, timeout=30)
+            response.raise_for_status()
+
+            # 檢查是否為錯誤訊息（伺服器可能回傳文字而非檔案）
+            content_type = response.headers.get("Content-Type", "")
+            if content_type.startswith("text"):
+                print(f"  [警告] 伺服器回傳文字而非檔案: {filepath.name}")
+                return False
+
+            # 寫入檔案
+            # filepath.parent.mkdir(parents=True, exist_ok=True)
+            with open(filepath, "wb") as f:
+                f.write(response.content)
+            return True
+
+        except requests.RequestException as e:
+            print(f"  [錯誤] 下載失敗: {e}")
             return False
 
-        filepath.parent.mkdir(parents=True, exist_ok=True)
-        with open(filepath, "wb") as f:
-            f.write(response.content)
-        return True
-    except Exception as e:
-        print(f"  [錯誤] 下載失敗: {e}")
-        return False
+    def download_stroke_card(self, char: str, fmt: str = "png") -> bool:
+        """
+        下載筆順字卡
+
+        Args:
+            char: 要下載的字元
+            fmt: 輸出格式 (png, svg, pdf)
+
+        Returns:
+            是否下載成功
+        """
+        url = f"{BASE_URL}/stroke_card.jsp?WORD={quote(char)}&TYPE={fmt}"
+        filepath = f"{char}_stroke_card.{fmt}.zip"
+        print(f"下載筆順字卡 ({fmt}): {url}")
+        res = self._download_file(url, os.path.join(self.output_dir, filepath))
+        if res:
+            # TODO: why the unzip op is not success ?
+            os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
+            os.system(f"unzip {os.path.join(self.output_dir, filepath)} {os.path.join(self.output_dir, char)}")
+        return res
+
+    def download_char_image(self, char: str) -> bool:
+        """
+        下載字符圖片
+
+        Args:
+            char: 要下載的字元
+
+        Returns:
+            是否下載成功
+        """
+        unicode_hex = format(ord(char), "X")
+        url = f"{BASE_URL}/words/{unicode_hex}.png"
+        filepath = f"{char}_image.png"
+        print(f"下載字符圖片: {url}")
+        res = self._download_file(url, os.path.join(self.output_dir, filepath))
+        if res:
+            os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
+            os.system(f"unzip {os.path.join(self.output_dir, filepath)} {os.path.join(self.output_dir, char)}")
+        return res
 
 
-def download_stroke_card(char: str, output_dir: Path, fmt: str = "png") -> bool:
-    """下載筆順字卡 (支援 png, svg, pdf)"""
-    url = f"{BASE_URL}/stroke_card.jsp?WORD={quote(char)}&TYPE={fmt}"
-    ext = fmt
-    filepath = output_dir / f"{char}_stroke_card.{ext}.zip"
-    print(f"下載筆順字卡 ({fmt}): {url}")
-    return download_file(url, filepath)
+# ============================================================================
+# 工具函數
+# ============================================================================
 
 
-def download_char_image(char: str, output_dir: Path) -> bool:
-    """下載字符圖片"""
-    # 取得 Unicode hex
-    unicode_hex = format(ord(char), "X")
-    url = f"{BASE_URL}/words/{unicode_hex}.png"
-    filepath = output_dir / f"{char}_image.png"
-    print(f"下載字符圖片: {url}")
-    return download_file(url, filepath)
+def validate_character(char: str) -> None:
+    """
+    驗證輸入的字元是否有效
+
+    Args:
+        char: 待驗證的字元
+
+    Raises:
+        ValidationError: 字元無效時拋出
+    """
+    if not char:
+        raise ValidationError("字元不能為空")
+
+    if len(char) != 1:
+        raise ValidationError(f"只能輸入單一字元，收到: {char}")
+
+    # 檢查是否為中文基本區字元（簡單驗證）
+    if not ("\u4e00" <= char <= "\u9fff"):
+        print(f"  [警告] 字元 '{char}' 可能不是中文字元")
 
 
-def download_stroke_xml(char: str, output_dir: Path) -> bool:
-    """下載筆順 XML 資料"""
-    unicode_hex = format(ord(char), "X")
-    url = f"{BASE_URL}/provideStrokeInfo.do?ucs={unicode_hex}&useAlt=0"
-    filepath = output_dir / f"{char}_stroke.xml"
-    print(f"下載筆順XML: {url}")
-    return download_file(url, filepath)
+def format_file_size(size_bytes: int) -> str:
+    """
+    格式化檔案大小為人類可讀格式
+
+    Args:
+        size_bytes: 檔案大小（位元組）
+
+    Returns:
+        格式化後的大小字串
+    """
+    if size_bytes > 1024 * 1024:
+        return f"{size_bytes / 1024 / 1024:.1f} MB"
+    elif size_bytes > 1024:
+        return f"{size_bytes / 1024:.1f} KB"
+    else:
+        return f"{size_bytes} B"
 
 
-def download_pronunciation(char: str, output_dir: Path) -> bool:
-    """下載發音音檔"""
-    # 嘗試下載發音 MP3
-    # 注意：這需要知道正確的 ID，這裡嘗試從 HTML 取得
-    # 目前先略過，因為 ID 不容易取得
-    print(f"  [資訊] 發音下載需要從網頁解析 ID，略過")
-    return False
+def list_downloaded_files(output_dir: Path) -> None:
+    """
+    列出已下載的檔案及其大小
+
+    Args:
+        output_dir: 要列出的目錄
+    """
+    print("下載的檔案:")
+    for f in sorted(output_dir.iterdir()):
+        if f.is_file():
+            size_str = format_file_size(f.stat().st_size)
+            print(f"  - {f.name} ({size_str})")
+
+
+# ============================================================================
+# 主程式
+# ============================================================================
 
 
 def main():
-    parser = argparse.ArgumentParser(description="下載教育部筆順學習網的筆順資源")
+    """主程式進入點"""
+    # 解析命令列參數
+    parser = argparse.ArgumentParser(
+        description="下載教育部筆順學習網的筆順資源",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+    範例:
+    python download_stroke_order.py 高
+    python download_stroke_order.py 高 ./output
+    python download_stroke_order.py --format svg 高
+        """,
+    )
+
     parser.add_argument("character", nargs="?", help="要下載的字元")
-    parser.add_argument("--id", type=int, help="直接指定 ID")
     parser.add_argument(
         "--format",
         "-f",
-        choices=["png", "svg", "pdf"],
-        default="png",
-        help="筆順字卡格式 (預設: png)",
+        choices=SUPPORTED_FORMATS,
+        default=DEFAULT_FORMAT,
+        help=f"筆順字卡格式 (預設: {DEFAULT_FORMAT})",
     )
     parser.add_argument(
         "output_dir",
         nargs="?",
-        default="./stroke_order_output",
-        help="輸出目錄 (預設: ./stroke_order_output)",
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"輸出目錄 (預設: {DEFAULT_OUTPUT_DIR})",
     )
 
     args = parser.parse_args()
 
     # 驗證輸入
-    if not args.character and not args.id:
-        parser.error("請提供要下載的字元或 ID")
+    if not args.character:
+        parser.error("請提供要下載的字元")
 
     char = args.character
-    word_id = args.id
 
-    # 處理目錄
+    try:
+        validate_character(char)
+    except ValidationError as e:
+        parser.error(str(e))
+
+    # 建立輸出目錄
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    # 顯示開始訊息
     print(f"\n{'=' * 50}")
     print(f"開始下載筆順資源")
-    print(f"字元: {char if char else 'ID=' + str(word_id)}")
+    print(f"字元: {char}")
     print(f"輸出目錄: {output_dir}")
     print(f"{'=' * 50}\n")
 
-    # 如果有字元，先嘗試取得 ID
-    if char:
-        if word_id is None:
-            if char in CHAR_TO_ID:
-                word_id = CHAR_TO_ID[char]
-                print(f"從對照表找到 ID: {word_id}")
-            else:
-                print(f"  [警告] 字元 '{char}' 不在已知對照表中")
+    # 建立下載器實例
+    downloader = StrokeOrderDownloader(output_dir)
 
-        # 下載各項資源
-        print(f"\n[1/3] 下載筆順字卡 ({args.format})...")
-        if download_stroke_card(char, output_dir, args.format):
-            print(f"  [完成] 已儲存為 {char}_stroke_card.{args.format}")
+    # 下載筆順字卡
+    print(f"\n[1/2] 下載筆順字卡 ({args.format})...")
+    if downloader.download_stroke_card(char, args.format):
+        os.system(f"unzip {char}_stroke_card.{args.format}.zip {char}")
+        print(f"  [完成] 已儲存為 {char}_stroke_card.{args.format}.zip")
 
-        print(f"\n[2/3] 下載字符圖片...")
-        if download_char_image(char, output_dir):
-            print(f"  [完成] 已儲存為 {char}_image.png")
+    # 下載字符圖片
+    print(f"\n[2/2] 下載字符圖片...")
+    if downloader.download_char_image(char):
+        print(f"  [完成] 已儲存為 {char}_image.png")
 
-        print(f"\n[3/3] 下載筆順 XML...")
-        if download_stroke_xml(char, output_dir):
-            print(f"  [完成] 已儲存為 {char}_stroke.xml")
-    elif word_id:
-        # 只有 ID 的情況
-        print(f"[資訊] 只有 ID，無法下載部分資源（需要字元）")
-        print(f"  建議使用: python {sys.argv[0]} <字>")
-
+    # 顯示完成訊息
     print(f"\n{'=' * 50}")
     print(f"下載完成！")
     print(f"輸出目錄: {output_dir.absolute()}")
     print(f"{'=' * 50}\n")
 
     # 列出下載的檔案
-    print("下載的檔案:")
-    for f in sorted(output_dir.iterdir()):
-        size = f.stat().st_size
-        if size > 1024 * 1024:
-            size_str = f"{size / 1024 / 1024:.1f} MB"
-        elif size > 1024:
-            size_str = f"{size / 1024:.1f} KB"
-        else:
-            size_str = f"{size} B"
-        print(f"  - {f.name} ({size_str})")
+    list_downloaded_files(output_dir)
 
 
 if __name__ == "__main__":
