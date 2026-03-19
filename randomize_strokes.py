@@ -241,11 +241,23 @@ def combine_strokes_to_svg(strokes: List[Dict], output_path: Path):
     output_path.write_text(svg_content, encoding="utf-8")
 
 
-def load_all_strokes(stroke_dir: Path, num_strokes: int) -> List[Dict]:
+def detect_stroke_count(stroke_dir: Path, char: str) -> int:
+    """自動偵測筆劃數量"""
+    count = 0
+    for i in range(1, 100):  # 假設最多 99 個筆劃
+        svg_path = stroke_dir / f"{char}_stroke_{i:02d}.svg"
+        if svg_path.exists():
+            count += 1
+        else:
+            break
+    return count
+
+
+def load_all_strokes(stroke_dir: Path, char: str, num_strokes: int) -> List[Dict]:
     """載入所有筆劃"""
     strokes = []
     for i in range(1, num_strokes + 1):
-        svg_path = stroke_dir / f"高_stroke_{i:02d}.svg"
+        svg_path = stroke_dir / f"{char}_stroke_{i:02d}.svg"
         if not svg_path.exists():
             print(f"  警告: 找不到 {svg_path}")
             continue
@@ -261,6 +273,7 @@ def load_all_strokes(stroke_dir: Path, num_strokes: int) -> List[Dict]:
 
 def generate_variations(
     strokes: List[Dict],
+    char: str,
     output_dir: Path,
     num_variations: int,
     rot_range: float = DEFAULT_ROTATION_RANGE,
@@ -276,7 +289,6 @@ def generate_variations(
         transformed_strokes = []
 
         for i, stroke in enumerate(strokes):
-            # 為每個筆劃生成隨機變換
             scale, angle, tx, ty = generate_random_transform(
                 VIEWBOX_SIZE / 2, VIEWBOX_SIZE / 2, rot_range, scale_min, scale_max
             )
@@ -288,8 +300,7 @@ def generate_variations(
                 f"  筆劃 {i + 1}: scale={scale:.2f}, angle={angle:.1f}°, tx={tx:.1f}, ty={ty:.1f}"
             )
 
-        # 輸出到檔案
-        output_path = output_dir / f"高_variation_{v:02d}.svg"
+        output_path = output_dir / f"{char}_variation_{v:02d}.svg"
         combine_strokes_to_svg(transformed_strokes, output_path)
         print(f"  輸出: {output_path.name}")
 
@@ -298,6 +309,11 @@ def generate_variations(
 
 def main():
     parser = argparse.ArgumentParser(description="隨機重組筆劃生成器")
+    parser.add_argument(
+        "character",
+        type=str,
+        help="要處理的漢字",
+    )
     parser.add_argument(
         "--input",
         "-i",
@@ -313,7 +329,7 @@ def main():
         help="輸出目錄 (預設: variations)",
     )
     parser.add_argument(
-        "--num-strokes", "-n", type=int, default=10, help="筆劃數量 (預設: 10)"
+        "--num-strokes", "-n", type=int, default=None, help="筆劃數量 (預設: 自動偵測)"
     )
     parser.add_argument(
         "--variations",
@@ -346,21 +362,30 @@ def main():
 
     input_dir = Path(args.input)
     output_dir = Path(args.output)
+    char = args.character
+
+    num_strokes = args.num_strokes
+    if num_strokes is None:
+        num_strokes = detect_stroke_count(input_dir, char)
+        if num_strokes == 0:
+            print(f"錯誤: 在 {input_dir} 中找不到 {char}_stroke_*.svg 檔案")
+            return
+        print(f"自動偵測到 {num_strokes} 個筆劃")
 
     print("=" * 50)
     print("隨機重組筆劃生成器")
     print("=" * 50)
+    print(f"漢字: {char}")
     print(f"輸入目錄: {input_dir}")
     print(f"輸出目錄: {output_dir}")
-    print(f"筆劃數量: {args.num_strokes}")
+    print(f"筆劃數量: {num_strokes}")
     print(f"變化數量: {args.variations}")
     print(f"旋轉範圍: ±{args.rot_range}°")
     print(f"縮放範圍: {args.scale_min} - {args.scale_max}")
     print("=" * 50)
 
-    # 載入筆劃
     print("\n載入筆劃...")
-    strokes = load_all_strokes(input_dir, args.num_strokes)
+    strokes = load_all_strokes(input_dir, char, num_strokes)
 
     if not strokes:
         print("錯誤: 沒有找到任何筆劃檔案")
@@ -371,6 +396,7 @@ def main():
     # 生成變化
     generate_variations(
         strokes,
+        char,
         output_dir,
         args.variations,
         args.rot_range,

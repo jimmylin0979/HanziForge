@@ -14,6 +14,7 @@ Examples:
 
 import argparse
 import os
+import shutil
 from pathlib import Path
 from urllib.parse import quote
 
@@ -119,7 +120,7 @@ class StrokeOrderDownloader:
         if res:
             # TODO: why the unzip op is not success ?
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
-            os.system(f"unzip {os.path.join(self.output_dir, filepath)} {os.path.join(self.output_dir, char)}")
+            os.system(f"unzip -o -d {os.path.join(self.output_dir, char)} {os.path.join(self.output_dir, filepath)}")
         return res
 
     def download_char_image(self, char: str) -> bool:
@@ -139,7 +140,11 @@ class StrokeOrderDownloader:
         res = self._download_file(url, os.path.join(self.output_dir, filepath))
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
-            os.system(f"unzip {os.path.join(self.output_dir, filepath)} {os.path.join(self.output_dir, char)}")
+            source_path = os.path.join(self.output_dir, filepath)
+            destination_path = os.path.join(self.output_dir, char)  # Must include the filename
+            if os.path.exists(os.path.join(destination_path, filepath)):
+                os.remove(os.path.join(destination_path, filepath))
+            shutil.move(source_path, destination_path)
         return res
 
 
@@ -265,7 +270,6 @@ def main():
     # 下載筆順字卡
     print(f"\n[1/2] 下載筆順字卡 ({args.format})...")
     if downloader.download_stroke_card(char, args.format):
-        os.system(f"unzip {char}_stroke_card.{args.format}.zip {char}")
         print(f"  [完成] 已儲存為 {char}_stroke_card.{args.format}.zip")
 
     # 下載字符圖片
