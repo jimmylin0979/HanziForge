@@ -165,10 +165,66 @@
         }
         
         .selection-box {
-            fill: rgba(25, 118, 210, 0.1);
+            fill: rgba(25, 118, 210, 0.05);
             stroke: #1976d2;
+            stroke-width: 2;
+            stroke-dasharray: 5, 3;
+            pointer-events: none;
+        }
+        
+        .corner-handle {
+            fill: #1976d2;
+            stroke: #fff;
             stroke-width: 1;
-            stroke-dasharray: 5, 5;
+            cursor: nwse-resize;
+            pointer-events: all;
+        }
+        
+        .corner-handle:hover {
+            fill: #1565c0;
+        }
+        
+        .corner-handle.top-left,
+        .corner-handle.bottom-right {
+            cursor: nwse-resize;
+        }
+        
+        .corner-handle.top-right,
+        .corner-handle.bottom-left {
+            cursor: nesw-resize;
+        }
+        
+        .edge-handle {
+            fill: #1976d2;
+            stroke: #fff;
+            stroke-width: 1;
+            pointer-events: all;
+        }
+        
+        .edge-handle:hover {
+            fill: #1565c0;
+        }
+        
+        .edge-handle.top,
+        .edge-handle.bottom {
+            cursor: ns-resize;
+        }
+        
+        .edge-handle.left,
+        .edge-handle.right {
+            cursor: ew-resize;
+        }
+        
+        .rotation-handle {
+            fill: #4caf50;
+            stroke: #fff;
+            stroke-width: 1;
+            cursor: grab;
+            pointer-events: all;
+        }
+        
+        .rotation-handle:hover {
+            fill: #388e3c;
         }
         
         .control-group {
@@ -312,10 +368,18 @@
             
             <div id="transform-controls" class="hidden">
                 <div class="control-group">
-                    <h3>縮放</h3>
+                    <h3>縮放 X (水平)</h3>
                     <div class="slider-container">
-                        <input type="range" id="scale-slider" min="50" max="200" value="100" step="5">
-                        <span id="scale-value" class="slider-value">100%</span>
+                        <input type="range" id="scale-x-slider" min="50" max="200" value="100" step="5">
+                        <span id="scale-x-value" class="slider-value">100%</span>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <h3>縮放 Y (垂直)</h3>
+                    <div class="slider-container">
+                        <input type="range" id="scale-y-slider" min="50" max="200" value="100" step="5">
+                        <span id="scale-y-value" class="slider-value">100%</span>
                     </div>
                 </div>
                 
@@ -378,6 +442,29 @@
         let dragStrokeIndices = [];
         let dragStartTranslateX = [];
         let dragStartTranslateY = [];
+        
+        // Scale drag state
+        let isScaling = false;
+        let scaleDragCorner = null;
+        let scaleDragStartCoords = { x: 0, y: 0 };
+        let scaleDragStartScaleX = 1;
+        let scaleDragStartScaleY = 1;
+        let scaleDragStartBBox = null;
+        
+        // Edge scale drag state
+        let isEdgeScaling = false;
+        let scaleDragEdge = null;
+        let edgeScaleStartCoords = { x: 0, y: 0 };
+        let edgeScaleStartScaleX = 1;
+        let edgeScaleStartScaleY = 1;
+        let edgeScaleStartBBox = null;
+        
+        // Rotation drag state
+        let isRotating = false;
+        let rotateStartCoords = { x: 0, y: 0 };
+        let rotateStartAngle = 0;
+        let rotateStartBBox = null;
+        let rotateStartRotation = 0;
         
         // Colors for strokes
         const COLORS = [
@@ -508,6 +595,77 @@
                 `;
             });
             
+            // Render selection box if strokes selected
+            console.log('Checking selection box: selectedIndices.size =', selectedIndices.size);
+            if (selectedIndices.size > 0) {
+                const selectedStrokes = projectState.strokes.filter(s => selectedIndices.has(s.index));
+                console.log('Selected strokes:', selectedStrokes.length);
+                const bbox = calculateBoundingBox(selectedStrokes);
+                console.log('Bounding box:', bbox);
+                
+                if (bbox) {
+                    // Draw bounding box rectangle
+                    strokesHtml += `<rect class="selection-box" x="${bbox.minX}" y="${bbox.minY}" 
+                                    width="${bbox.width}" height="${bbox.height}"/>`;
+                    
+                    const handleSize = 8;
+                    const hs = handleSize / 2;
+                    
+                    // Draw rotation handle (circle above top center)
+                    const rotateHandleY = bbox.minY - 25;
+                    strokesHtml += `<circle class="rotation-handle" 
+                                    cx="${bbox.centerX}" cy="${rotateHandleY}" r="6"
+                                    data-handle="rotate"/>`;
+                    
+                    // Draw line from top center to rotation handle
+                    strokesHtml += `<line x1="${bbox.centerX}" y1="${bbox.minY}" 
+                                    x2="${bbox.centerX}" y2="${rotateHandleY + 6}"
+                                    stroke="#1976d2" stroke-width="1"/>`;
+                    
+                    // Draw 4 corner handles (8x8px squares)
+                    const corners = [
+                        { x: bbox.minX - hs, y: bbox.minY - hs, cls: 'top-left', cursor: 'nwse-resize' },
+                        { x: bbox.maxX - hs, y: bbox.minY - hs, cls: 'top-right', cursor: 'nesw-resize' },
+                        { x: bbox.minX - hs, y: bbox.maxY - hs, cls: 'bottom-left', cursor: 'nesw-resize' },
+                        { x: bbox.maxX - hs, y: bbox.maxY - hs, cls: 'bottom-right', cursor: 'nwse-resize' }
+                    ];
+                    
+                    corners.forEach(corner => {
+                        strokesHtml += `<rect class="corner-handle ${corner.cls}" 
+                                        x="${corner.x}" y="${corner.y}" 
+                                        width="${handleSize}" height="${handleSize}"
+                                        data-corner="${corner.cls}"
+                                        style="cursor: ${corner.cursor}"/>`;
+                    });
+                    
+                    // Draw 4 edge handles (6x12 or 12x6 rectangles)
+                    const edgeWidth = 12;
+                    const edgeHeight = 6;
+                    const edges = [
+                        // Top edge (horizontal scale)
+                        { x: bbox.centerX - edgeWidth/2, y: bbox.minY - edgeHeight/2, 
+                          cls: 'top', dataEdge: 'top', cursor: 'ns-resize' },
+                        // Bottom edge
+                        { x: bbox.centerX - edgeWidth/2, y: bbox.maxY - edgeHeight/2, 
+                          cls: 'bottom', dataEdge: 'bottom', cursor: 'ns-resize' },
+                        // Left edge (vertical scale)
+                        { x: bbox.minX - edgeWidth/2, y: bbox.centerY - edgeHeight/2, 
+                          cls: 'left', dataEdge: 'left', cursor: 'ew-resize' },
+                        // Right edge
+                        { x: bbox.maxX - edgeWidth/2, y: bbox.centerY - edgeHeight/2, 
+                          cls: 'right', dataEdge: 'right', cursor: 'ew-resize' }
+                    ];
+                    
+                    edges.forEach(edge => {
+                        strokesHtml += `<rect class="edge-handle ${edge.cls}" 
+                                        x="${edge.x}" y="${edge.y}" 
+                                        width="${edgeWidth}" height="${edgeHeight}"
+                                        data-edge="${edge.dataEdge}"
+                                        style="cursor: ${edge.cursor}"/>`;
+                    });
+                }
+            }
+            
             svg.innerHTML = strokesHtml;
             console.log('SVG rendered with', projectState.strokes.length, 'strokes');
             
@@ -530,11 +688,76 @@
             };
         }
         
-        // Handle mouse down - start drag if clicking on selected stroke
+        // Handle mouse down - start drag if clicking on selected stroke or handle
         function handleMouseDown(event) {
+            const svg = document.getElementById('stroke-svg');
+            const target = event.target;
+            
+            // Check if clicking on rotation handle
+            if (target.classList.contains('rotation-handle')) {
+                if (selectedIndices.size === 0) return;
+                
+                event.preventDefault();
+                isRotating = true;
+                const coords = getSvgCoords(event);
+                rotateStartCoords = coords;
+                
+                // Get center for rotation
+                const selectedStrokes = projectState.strokes.filter(s => selectedIndices.has(s.index));
+                rotateStartBBox = calculateBoundingBox(selectedStrokes);
+                
+                // Get initial rotation from first selected stroke
+                const firstSelected = selectedStrokes[0];
+                rotateStartRotation = firstSelected ? (firstSelected.rotation || 0) : 0;
+                
+                svg.style.cursor = 'grabbing';
+                return;
+            }
+            
+            // Check if clicking on a corner handle - uniform scale only (no rotation)
+            if (target.classList.contains('corner-handle')) {
+                if (selectedIndices.size === 0) return;
+                
+                event.preventDefault();
+                isScaling = true;
+                scaleDragCorner = target.dataset.corner;
+                const coords = getSvgCoords(event);
+                scaleDragStartCoords = coords;
+                
+                const selectedStrokes = projectState.strokes.filter(s => selectedIndices.has(s.index));
+                scaleDragStartBBox = calculateBoundingBox(selectedStrokes);
+                
+                const firstSelected = selectedStrokes[0];
+                scaleDragStartScaleX = firstSelected ? (firstSelected.scale_x || 1.0) : 1.0;
+                scaleDragStartScaleY = firstSelected ? (firstSelected.scale_y || 1.0) : 1.0;
+                
+                return;
+            }
+            
+            // Check if clicking on an edge handle - single axis scale only
+            if (target.classList.contains('edge-handle')) {
+                if (selectedIndices.size === 0) return;
+                
+                event.preventDefault();
+                isEdgeScaling = true;
+                scaleDragEdge = target.dataset.edge;
+                const coords = getSvgCoords(event);
+                edgeScaleStartCoords = coords;
+                
+                const selectedStrokes = projectState.strokes.filter(s => selectedIndices.has(s.index));
+                edgeScaleStartBBox = calculateBoundingBox(selectedStrokes);
+                
+                // Store initial scale from first selected stroke
+                const firstSelected = selectedStrokes[0];
+                edgeScaleStartScaleX = firstSelected ? (firstSelected.scale_x || 1.0) : 1.0;
+                edgeScaleStartScaleY = firstSelected ? (firstSelected.scale_y || 1.0) : 1.0;
+                
+                return;
+            }
+            
+            // Handle stroke path drag (existing behavior)
             if (selectedIndices.size === 0) return;
             
-            const target = event.target;
             if (!target.classList.contains('stroke-path')) return;
             
             const index = parseInt(target.dataset.index);
@@ -562,8 +785,138 @@
             svg.style.cursor = 'move';
         }
         
-        // Handle mouse move - drag selected strokes
+        // Handle mouse move - drag selected strokes, scale, or rotate
         function handleMouseMove(event) {
+            const svg = document.getElementById('stroke-svg');
+            
+            // Rotation drag (from corner handle or rotation handle)
+            if (isRotating && rotateStartBBox) {
+                event.preventDefault();
+                const coords = getSvgCoords(event);
+                
+                // Calculate angle from center to start and current position
+                const centerX = rotateStartBBox.centerX;
+                const centerY = rotateStartBBox.centerY;
+                
+                const startAngle = Math.atan2(rotateStartCoords.y - centerY, rotateStartCoords.x - centerX);
+                const currentAngle = Math.atan2(coords.y - centerY, coords.x - centerX);
+                
+                let deltaAngle = (currentAngle - startAngle) * (180 / Math.PI);
+                
+                // Snap to 15-degree increments when close
+                const snapThreshold = 5;
+                const snappedDelta = Math.round(deltaAngle / 15) * 15;
+                if (Math.abs(deltaAngle - snappedDelta) < snapThreshold) {
+                    deltaAngle = snappedDelta;
+                }
+                
+                const newRotation = rotateStartRotation + deltaAngle;
+                
+                // Apply rotation to all selected strokes
+                selectedIndices.forEach(idx => {
+                    const stroke = projectState.strokes.find(s => s.index === idx);
+                    if (stroke) stroke.rotation = newRotation;
+                });
+                
+                renderSVG();
+                updateSelectionInfo();
+                return;
+            }
+            
+            // Edge scale drag (single axis only)
+            if (isEdgeScaling && scaleDragEdge && edgeScaleStartBBox) {
+                event.preventDefault();
+                const coords = getSvgCoords(event);
+                
+                const bbox = edgeScaleStartBBox;
+                let scaleFactorX = 1;
+                let scaleFactorY = 1;
+                
+                switch (scaleDragEdge) {
+                    case 'top':
+                        // Scale Y from bottom
+                        scaleFactorY = 1 - (coords.y - edgeScaleStartCoords.y) / bbox.height;
+                        break;
+                    case 'bottom':
+                        // Scale Y from top
+                        scaleFactorY = 1 + (coords.y - edgeScaleStartCoords.y) / bbox.height;
+                        break;
+                    case 'left':
+                        // Scale X from right
+                        scaleFactorX = 1 - (coords.x - edgeScaleStartCoords.x) / bbox.width;
+                        break;
+                    case 'right':
+                        // Scale X from left
+                        scaleFactorX = 1 + (coords.x - edgeScaleStartCoords.x) / bbox.width;
+                        break;
+                }
+                
+                // Clamp factors
+                scaleFactorX = Math.max(0.1, Math.min(3.0, scaleFactorX));
+                scaleFactorY = Math.max(0.1, Math.min(3.0, scaleFactorY));
+                
+                // Apply scale relative to initial scale
+                const newScaleX = edgeScaleStartScaleX * scaleFactorX;
+                const newScaleY = edgeScaleStartScaleY * scaleFactorY;
+                
+                // Apply to all selected strokes
+                selectedIndices.forEach(idx => {
+                    const stroke = projectState.strokes.find(s => s.index === idx);
+                    if (stroke) {
+                        stroke.scale_x = newScaleX;
+                        stroke.scale_y = newScaleY;
+                    }
+                });
+                
+                renderSVG();
+                updateSelectionInfo();
+                return;
+            }
+            
+            // Corner scale drag (uniform scale - both x and y)
+            if (isScaling && scaleDragCorner && scaleDragStartBBox) {
+                event.preventDefault();
+                const coords = getSvgCoords(event);
+                
+                // Calculate new scale based on distance from center
+                const centerX = scaleDragStartBBox.centerX;
+                const centerY = scaleDragStartBBox.centerY;
+                
+                // Distance from center at start and now
+                const startDist = Math.sqrt(
+                    Math.pow(scaleDragStartCoords.x - centerX, 2) + 
+                    Math.pow(scaleDragStartCoords.y - centerY, 2)
+                );
+                const currentDist = Math.sqrt(
+                    Math.pow(coords.x - centerX, 2) + 
+                    Math.pow(coords.y - centerY, 2)
+                );
+                
+                if (startDist > 0) {
+                    let scaleFactor = currentDist / startDist;
+                    // Clamp scale to [0.1, 3.0]
+                    scaleFactor = Math.max(0.1, Math.min(3.0, scaleFactor));
+                    
+                    // Apply uniform scale to both x and y
+                    const newScaleX = scaleDragStartScaleX * scaleFactor;
+                    const newScaleY = scaleDragStartScaleY * scaleFactor;
+                    
+                    // Apply to all selected strokes
+                    selectedIndices.forEach(idx => {
+                        const stroke = projectState.strokes.find(s => s.index === idx);
+                        if (stroke) {
+                            stroke.scale_x = newScaleX;
+                            stroke.scale_y = newScaleY;
+                        }
+                    });
+                    
+                    renderSVG();
+                    updateSelectionInfo();
+                }
+                return;
+            }
+            
+            // Translate drag
             if (!isDragging || dragStrokeIndices.length === 0) return;
             
             const coords = getSvgCoords(event);
@@ -583,11 +936,77 @@
         
         // Handle mouse up - end drag
         function handleMouseUp(event) {
+            const svg = document.getElementById('stroke-svg');
+            
             if (isDragging) {
                 isDragging = false;
-                const svg = document.getElementById('stroke-svg');
                 svg.style.cursor = 'default';
             }
+            if (isScaling) {
+                isScaling = false;
+                scaleDragCorner = null;
+                scaleDragStartCoords = { x: 0, y: 0 };
+                scaleDragStartScaleX = 1;
+                scaleDragStartScaleY = 1;
+                scaleDragStartBBox = null;
+            }
+            if (isEdgeScaling) {
+                isEdgeScaling = false;
+                scaleDragEdge = null;
+                edgeScaleStartCoords = { x: 0, y: 0 };
+                edgeScaleStartScaleX = 1;
+                edgeScaleStartScaleY = 1;
+                edgeScaleStartBBox = null;
+            }
+            if (isRotating) {
+                isRotating = false;
+                rotateStartCoords = { x: 0, y: 0 };
+                rotateStartAngle = 0;
+                rotateStartBBox = null;
+                rotateStartRotation = 0;
+                svg.style.cursor = 'default';
+            }
+        }
+        
+        // Calculate bounding box for selected strokes
+        function calculateBoundingBox(strokes) {
+            if (!strokes || strokes.length === 0) {
+                console.log('calculateBoundingBox: no strokes');
+                return null;
+            }
+            
+            let minX = Infinity, minY = Infinity;
+            let maxX = -Infinity, maxY = -Infinity;
+            let pointCount = 0;
+            
+            strokes.forEach(stroke => {
+                const transformedPath = transformPath(stroke);
+                const points = parsePath(transformedPath);
+                console.log('Stroke', stroke.index, 'points:', points.length, 'path:', transformedPath.substring(0, 50));
+                
+                points.forEach(p => {
+                    minX = Math.min(minX, p.x);
+                    minY = Math.min(minY, p.y);
+                    maxX = Math.max(maxX, p.x);
+                    maxY = Math.max(maxY, p.y);
+                    pointCount++;
+                });
+            });
+            
+            console.log('Total points:', pointCount, 'bbox:', { minX, minY, maxX, maxY });
+            
+            if (minX === Infinity || pointCount === 0) {
+                console.log('calculateBoundingBox: no valid points');
+                return null;
+            }
+            
+            return {
+                minX, minY, maxX, maxY,
+                centerX: (minX + maxX) / 2,
+                centerY: (minY + maxY) / 2,
+                width: maxX - minX,
+                height: maxY - minY
+            };
         }
         
         // Transform path with current transforms
@@ -601,7 +1020,8 @@
                 return stroke.path; // Fallback to original path
             }
             
-            const scale = stroke.scale || 1.0;
+            const scaleX = stroke.scale_x || 1.0;
+            const scaleY = stroke.scale_y || 1.0;
             
             // Apply transforms
             const transformed = points.map(p => {
@@ -612,10 +1032,10 @@
                 px -= center.x;
                 py -= center.y;
                 
-                // Scale
-                if (scale !== 1.0) {
-                    px *= scale;
-                    py *= scale;
+                // Scale X and Y independently
+                if (scaleX !== 1.0 || scaleY !== 1.0) {
+                    px *= scaleX;
+                    py *= scaleY;
                 }
                 
                 // Mirror
@@ -653,16 +1073,35 @@
         }
         
         // Parse SVG path to points
+        // Parse SVG path to points - handles M, L, C, Q, Z commands
         function parsePath(pathD) {
-            const points = [];
-            const regex = /([ML])\s*([\d.]+)\s+([\d.]+)/gi;
-            let match;
+            if (!pathD || typeof pathD !== 'string') {
+                console.log('parsePath: invalid input', pathD);
+                return [];
+            }
             
-            while ((match = regex.exec(pathD)) !== null) {
-                points.push({
-                    x: parseFloat(match[2]),
-                    y: parseFloat(match[3])
-                });
+            const points = [];
+            // Match any path command followed by coordinates
+            // M/L = moveto/lineto, C = cubic bezier, Q = quadratic bezier
+            const regex = /([MLCQ])\s*([\d.-]+)\s+([\d.-]+)/gi;
+            let match;
+            let iterations = 0;
+            const maxIterations = 1000; // Safety limit
+            
+            while ((match = regex.exec(pathD)) !== null && iterations < maxIterations) {
+                iterations++;
+                const cmd = match[1].toUpperCase();
+                const x = parseFloat(match[2]);
+                const y = parseFloat(match[3]);
+                
+                // Only add endpoints of lines, skip control points for curves
+                if (cmd === 'M' || cmd === 'L') {
+                    points.push({ x, y });
+                }
+            }
+            
+            if (iterations >= maxIterations) {
+                console.warn('parsePath: max iterations reached');
             }
             
             return points;
@@ -713,8 +1152,10 @@
             // Update transform controls
             const firstSelected = projectState.strokes.find(s => s.index === [...selectedIndices][0]);
             if (firstSelected) {
-                document.getElementById('scale-slider').value = (firstSelected.scale || 1.0) * 100;
-                document.getElementById('scale-value').textContent = `${Math.round((firstSelected.scale || 1.0) * 100)}%`;
+                const scaleX = firstSelected.scale_x || 1.0;
+                const scaleY = firstSelected.scale_y || 1.0;
+                document.getElementById('scale-x-value').textContent = `${Math.round(scaleX * 100)}%`;
+                document.getElementById('scale-y-value').textContent = `${Math.round(scaleY * 100)}%`;
                 
                 document.getElementById('rotation-slider').value = firstSelected.rotation;
                 document.getElementById('rotation-value').textContent = `${firstSelected.rotation}°`;
@@ -724,14 +1165,27 @@
             }
         }
         
-        // Scale slider
-        document.getElementById('scale-slider').addEventListener('input', (e) => {
-            const scale = parseInt(e.target.value) / 100;
-            document.getElementById('scale-value').textContent = `${e.target.value}%`;
+        // Scale X slider
+        document.getElementById('scale-x-slider').addEventListener('input', (e) => {
+            const scaleX = parseInt(e.target.value) / 100;
+            document.getElementById('scale-x-value').textContent = `${e.target.value}%`;
             
             selectedIndices.forEach(idx => {
                 const stroke = projectState.strokes.find(s => s.index === idx);
-                if (stroke) stroke.scale = scale;
+                if (stroke) stroke.scale_x = scaleX;
+            });
+            
+            renderSVG();
+        });
+        
+        // Scale Y slider
+        document.getElementById('scale-y-slider').addEventListener('input', (e) => {
+            const scaleY = parseInt(e.target.value) / 100;
+            document.getElementById('scale-y-value').textContent = `${e.target.value}%`;
+            
+            selectedIndices.forEach(idx => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) stroke.scale_y = scaleY;
             });
             
             renderSVG();
@@ -780,7 +1234,8 @@
                     stroke.translate_y = 0;
                     stroke.mirror_h = false;
                     stroke.mirror_v = false;
-                    stroke.scale = 1.0;
+                    stroke.scale_x = 1.0;
+                    stroke.scale_y = 1.0;
                 }
             });
             
@@ -832,7 +1287,8 @@
                         translate_y: s.translate_y,
                         mirror_h: s.mirror_h,
                         mirror_v: s.mirror_v,
-                        scale: s.scale,
+                        scale_x: s.scale_x,
+                        scale_y: s.scale_y,
                     },
                 })),
             };

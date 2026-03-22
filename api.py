@@ -35,7 +35,8 @@ class StrokeTransform(BaseModel):
     translate_y: float = 0
     mirror_h: bool = False
     mirror_v: bool = False
-    scale: float = 1.0
+    scale_x: float = 1.0
+    scale_y: float = 1.0
 
 
 class StrokeUpdate(BaseModel):
@@ -52,7 +53,8 @@ class StrokeResponse(BaseModel):
     translate_y: float = 0
     mirror_h: bool = False
     mirror_v: bool = False
-    scale: float = 1.0
+    scale_x: float = 1.0
+    scale_y: float = 1.0
 
 
 class ProjectState(BaseModel):
@@ -190,7 +192,8 @@ async def get_rendered_strokes():
             translate_y=stroke.translate_y,
             mirror_h=stroke.mirror_h,
             mirror_v=stroke.mirror_v,
-            scale=stroke.scale,
+            scale_x=stroke.scale_x,
+            scale_y=stroke.scale_y,
         )
         rendered.append(
             {
@@ -223,7 +226,8 @@ async def export_svg():
             translate_y=stroke.translate_y,
             mirror_h=stroke.mirror_h,
             mirror_v=stroke.mirror_v,
-            scale=stroke.scale,
+            scale_x=stroke.scale_x,
+            scale_y=stroke.scale_y,
         )
         paths_html.append(f'<path d="{transformed_path}" fill="{stroke.color}"/>')
 

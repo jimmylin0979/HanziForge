@@ -139,7 +139,8 @@ def _transform_point(
     translate_y: float,
     mirror_h: bool,
     mirror_v: bool,
-    scale: float = 1.0,
+    scale_x: float = 1.0,
+    scale_y: float = 1.0,
 ) -> Tuple[float, float]:
     """
     Apply transformations to a single point.
@@ -153,7 +154,8 @@ def _transform_point(
         translate_y: Translation along y-axis
         mirror_h: Horizontal mirror (reflect over y-axis through center)
         mirror_v: Vertical mirror (reflect over x-axis through center)
-        scale: Scale factor (default 1.0)
+        scale_x: Scale factor for x-axis (default 1.0)
+        scale_y: Scale factor for y-axis (default 1.0)
 
     Returns:
         Transformed (x, y) tuple
@@ -164,9 +166,9 @@ def _transform_point(
     rel_x = x - cx
     rel_y = y - cy
 
-    # Step 2: Apply scale
-    rel_x *= scale
-    rel_y *= scale
+    # Step 2: Apply scale (x and y independently)
+    rel_x *= scale_x
+    rel_y *= scale_y
 
     # Step 3: Apply mirror transformations
     if mirror_h:
@@ -199,7 +201,8 @@ def transform_path(
     translate_y: float,
     mirror_h: bool = False,
     mirror_v: bool = False,
-    scale: float = 1.0,
+    scale_x: float = 1.0,
+    scale_y: float = 1.0,
 ) -> str:
     result_parts = []
     current_x = 0.0
@@ -235,7 +238,8 @@ def transform_path(
                     translate_y,
                     mirror_h,
                     mirror_v,
-                    scale,
+                    scale_x,
+                    scale_y,
                 )
 
                 cmd_str = "M" if cmd in "Mm" else "L"
