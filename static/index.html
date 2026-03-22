@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>筆劃編輯器</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+        
+        header {
+            background: #333;
+            color: white;
+            padding: 10px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        
+        header h1 {
+            font-size: 1.2rem;
+        }
+        
+        .main-container {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+        
+        .left-panel {
+            width: 250px;
+            border-right: 1px solid #ddd;
+            padding: 15px;
+            overflow-y: auto;
+            background: #fafafa;
+        }
+        
+        .center-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            align-items: center;
+            justify-content: center;
+            background: #f0f0f0;
+            min-height: 400px;
+        }
+        
+        .right-panel {
+            width: 280px;
+            border-left: 1px solid #ddd;
+            padding: 15px;
+            overflow-y: auto;
+        }
+        
+        .input-group {
+            margin-bottom: 15px;
+        }
+        
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+        
+        .input-row {
+            display: flex;
+            gap: 10px;
+        }
+        
+        input[type="text"] {
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        
+        button {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        
+        .btn-primary {
+            background: #1976d2;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #1565c0;
+        }
+        
+        .stroke-list {
+            list-style: none;
+        }
+        
+        .stroke-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+            margin-bottom: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        
+        .stroke-item:hover {
+            background: #e3f2fd;
+        }
+        
+        .stroke-item.selected {
+            background: #bbdefb;
+        }
+        
+        .stroke-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 3px;
+        }
+        
+        .canvas-container {
+            border: 2px solid #333;
+            background: white;
+            max-width: 100%;
+            max-height: calc(100vh - 150px);
+            padding: 10px;
+        }
+        
+        #stroke-svg {
+            display: block;
+            background: #f9f9f9;
+        }
+        
+        .stroke-path {
+            cursor: pointer;
+            transition: stroke 0.2s, stroke-width 0.2s;
+            pointer-events: all;
+            stroke: transparent;
+            stroke-width: 1;
+        }
+        
+        .stroke-path:hover {
+            stroke: #666;
+            stroke-width: 2;
+        }
+        
+        .stroke-path.selected {
+            stroke: #000;
+            stroke-width: 3;
+        }
+        
+        .selection-box {
+            fill: rgba(25, 118, 210, 0.1);
+            stroke: #1976d2;
+            stroke-width: 1;
+            stroke-dasharray: 5, 5;
+        }
+        
+        .control-group {
+            margin-bottom: 20px;
+        }
+        
+        .control-group h3 {
+            margin-bottom: 10px;
+            font-size: 1rem;
+        }
+        
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .slider-container input[type="range"] {
+            flex: 1;
+        }
+        
+        .slider-value {
+            min-width: 50px;
+            text-align: right;
+            font-weight: 600;
+        }
+        
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+        
+        .btn-mirror {
+            flex: 1;
+        }
+        
+        .btn-mirror.active {
+            background: #1976d2;
+            color: white;
+        }
+        
+        .btn-secondary {
+            background: #e0e0e0;
+            color: #333;
+        }
+        
+        .btn-secondary:hover {
+            background: #bdbdbd;
+        }
+        
+        .btn-export {
+            background: #4caf50;
+            color: white;
+            width: 100%;
+        }
+        
+        .btn-export:hover {
+            background: #43a047;
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+        
+        .selection-info {
+            padding: 10px;
+            background: #e3f2fd;
+            border-radius: 4px;
+            margin-bottom: 15px;
+            font-size: 0.9rem;
+        }
+        
+        .message {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        
+        .message.info {
+            background: #e3f2fd;
+            color: #1976d2;
+        }
+        
+        .message.error {
+            background: #ffebee;
+            color: #c62828;
+        }
+        
+        .message.success {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>✏️ 筆劃編輯器</h1>
+        <span>Character Decomposition Tool</span>
+    </header>
+    
+    <div class="main-container">
+        <!-- Left Panel: Character Input + Stroke List -->
+        <div class="left-panel">
+            <div class="input-group">
+                <label>輸入字元</label>
+                <div class="input-row">
+                    <input type="text" id="char-input" placeholder="例如: 高" maxlength="1">
+                    <button class="btn-primary" onclick="loadCharacter()">分析</button>
+                </div>
+            </div>
+            
+            <div id="message-container"></div>
+            
+            <div class="input-group">
+                <label>筆劃列表</label>
+                <ul class="stroke-list" id="stroke-list">
+                    <li style="color: #999; font-style: italic;">請輸入字元並點擊分析</li>
+                </ul>
+            </div>
+        </div>
+        
+        <!-- Center Panel: SVG Canvas -->
+        <div class="center-panel">
+            <div class="canvas-container">
+                <svg id="stroke-svg" width="540" height="540" viewBox="0 0 540 540">
+                    <text x="270" y="270" text-anchor="middle" fill="#999" font-size="24">
+                        請輸入字元並點擊分析
+                    </text>
+                </svg>
+            </div>
+        </div>
+        
+        <!-- Right Panel: Transform Controls -->
+        <div class="right-panel">
+            <div class="control-group">
+                <h3>選取資訊</h3>
+                <div id="selection-info" class="selection-info">
+                    未選取任何筆劃
+                </div>
+            </div>
+            
+            <div id="transform-controls" class="hidden">
+                <div class="control-group">
+                    <h3>旋轉</h3>
+                    <div class="slider-container">
+                        <input type="range" id="rotation-slider" min="-180" max="180" value="0" step="1">
+                        <span id="rotation-value" class="slider-value">0°</span>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <h3>鏡像</h3>
+                    <div class="btn-group">
+                        <button id="mirror-h-btn" class="btn-secondary btn-mirror" onclick="toggleMirror('h')">
+                            ⟷ 水平
+                        </button>
+                        <button id="mirror-v-btn" class="btn-secondary btn-mirror" onclick="toggleMirror('v')">
+                            ⟵ 垂直
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="control-group">
+                    <button class="btn-secondary" onclick="resetTransforms()" style="width: 100%;">
+                        🔄 重置變換
+                    </button>
+                </div>
+                
+                <hr style="margin: 20px 0; border: none; border-top: 1px solid #ddd;">
+                
+                <div class="control-group">
+                    <h3>匯出</h3>
+                    <div class="btn-group" style="flex-direction: column;">
+                        <button class="btn-export" onclick="exportSVG()">
+                            📥 下載 SVG
+                        </button>
+                        <div style="height: 10px;"></div>
+                        <button class="btn-export" style="background: #2196f3;" onclick="exportJSON()">
+                            📥 下載 JSON
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // State
+        let projectState = null;
+        let selectedIndices = new Set();
+        let isSelecting = false;
+        let selectionStart = null;
+        let selectionBox = null;
+        
+        // Colors for strokes
+        const COLORS = [
+            "#FF0000", "#FF7F00", "#FFFF00", "#00FF00", "#00FFFF",
+            "#0000FF", "#8B00FF", "#FF00FF", "#FF69B4", "#00CED1",
+        ];
+        
+        // Load character strokes
+        async function loadCharacter() {
+            const char = document.getElementById('char-input').value.trim();
+            if (!char) {
+                showMessage('請輸入字元', 'error');
+                return;
+            }
+            if (char.length !== 1) {
+                showMessage('請輸入單一字元', 'error');
+                return;
+            }
+            
+            showMessage(`正在載入 '${char}' 的筆劃...`, 'info');
+            
+            try {
+                const response = await fetch(`/api/strokes/${encodeURIComponent(char)}`);
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.detail || '載入失敗');
+                }
+                
+                projectState = await response.json();
+                selectedIndices.clear();
+                
+                console.log('Loaded project:', projectState);
+                console.log('Strokes:', projectState.strokes);
+                
+                renderStrokeList();
+                renderSVG();
+                updateSelectionInfo();
+                
+                showMessage(`成功載入 ${projectState.strokes.length} 個筆劃`, 'success');
+            } catch (error) {
+                showMessage(error.message, 'error');
+                console.error(error);
+            }
+        }
+        
+        // Render stroke list
+        function renderStrokeList() {
+            const list = document.getElementById('stroke-list');
+            list.innerHTML = '';
+            
+            if (!projectState || !projectState.strokes.length) {
+                list.innerHTML = '<li style="color: #999; font-style: italic;">無筆劃資料</li>';
+                return;
+            }
+            
+            projectState.strokes.forEach((stroke, index) => {
+                const li = document.createElement('li');
+                li.className = 'stroke-item';
+                li.dataset.index = stroke.index;
+                
+                const color = document.createElement('div');
+                color.className = 'stroke-color';
+                color.style.background = stroke.color;
+                
+                const label = document.createElement('span');
+                label.textContent = `筆劃 ${index + 1}`;
+                
+                li.appendChild(color);
+                li.appendChild(label);
+                
+                li.addEventListener('click', (e) => {
+                    if (e.shiftKey) {
+                        // Toggle selection
+                        toggleSelection(stroke.index);
+                    } else {
+                        // Single select
+                        selectedIndices.clear();
+                        selectedIndices.add(stroke.index);
+                        renderStrokeList();
+                        renderSVG();
+                        updateSelectionInfo();
+                    }
+                });
+                
+                list.appendChild(li);
+            });
+        }
+        
+        // Render SVG canvas
+        function renderSVG() {
+            const svg = document.getElementById('stroke-svg');
+            
+            if (!projectState || !projectState.strokes.length) {
+                svg.innerHTML = `
+                    <rect x="0" y="0" width="540" height="540" fill="#f5f5f5" stroke="#ccc"/>
+                    <text x="270" y="270" text-anchor="middle" fill="#999" font-size="24">
+                        請輸入字元並點擊分析
+                    </text>
+                `;
+                return;
+            }
+            
+            // Create group for strokes
+            let strokesHtml = '';
+            
+            // Background rectangle
+            strokesHtml += `<rect x="0" y="0" width="540" height="540" fill="#ffffff"/>`;
+            
+            // Grid lines
+            strokesHtml += `
+                <line x1="270" y1="0" x2="270" y2="540" stroke="#eee" stroke-width="1"/>
+                <line x1="0" y1="270" x2="540" y2="270" stroke="#eee" stroke-width="1"/>
+            `;
+            
+            // Render strokes
+            projectState.strokes.forEach(stroke => {
+                const path = transformPath(stroke);
+                const isSelected = selectedIndices.has(stroke.index);
+                const strokeAttr = isSelected ? 'stroke="#000" stroke-width="3"' : '';
+                
+                strokesHtml += `
+                    <path class="stroke-path ${isSelected ? 'selected' : ''}" 
+                          d="${path}" 
+                          fill="${stroke.color || '#FF0000'}"
+                          ${strokeAttr}
+                          data-index="${stroke.index}"
+                          onclick="handleStrokeClick(event, ${stroke.index})"/>
+                `;
+            });
+            
+            svg.innerHTML = strokesHtml;
+            console.log('SVG rendered with', projectState.strokes.length, 'strokes');
+        }
+        
+        // Transform path with current transforms
+        function transformPath(stroke) {
+            const center = { x: 270, y: 270 };
+            
+            // Parse path to get points
+            const points = parsePath(stroke.path);
+            if (points.length === 0) {
+                console.warn('No points parsed for stroke', stroke.index);
+                return stroke.path; // Fallback to original path
+            }
+            
+            // Apply transforms
+            const transformed = points.map(p => {
+                let px = p.x;
+                let py = p.y;
+                
+                // Translate relative to center
+                px -= center.x;
+                py -= center.y;
+                
+                // Mirror
+                if (stroke.mirror_h) px = -px;
+                if (stroke.mirror_v) py = -py;
+                
+                // Rotate
+                if (stroke.rotation !== 0) {
+                    const rad = stroke.rotation * Math.PI / 180;
+                    const cos = Math.cos(rad);
+                    const sin = Math.sin(rad);
+                    const newPx = px * cos - py * sin;
+                    const newPy = px * sin + py * cos;
+                    px = newPx;
+                    py = newPy;
+                }
+                
+                // Translate back and add offset
+                return {
+                    x: px + center.x + stroke.translate_x,
+                    y: py + center.y + stroke.translate_y
+                };
+            });
+            
+            // Generate path string
+            if (transformed.length === 0) return stroke.path;
+            
+            let d = `M ${transformed[0].x.toFixed(2)} ${transformed[0].y.toFixed(2)}`;
+            for (let i = 1; i < transformed.length; i++) {
+                d += ` L ${transformed[i].x.toFixed(2)} ${transformed[i].y.toFixed(2)}`;
+            }
+            d += ' Z';
+            
+            return d;
+        }
+        
+        // Parse SVG path to points
+        function parsePath(pathD) {
+            const points = [];
+            const regex = /([ML])\s*([\d.]+)\s+([\d.]+)/gi;
+            let match;
+            
+            while ((match = regex.exec(pathD)) !== null) {
+                points.push({
+                    x: parseFloat(match[2]),
+                    y: parseFloat(match[3])
+                });
+            }
+            
+            return points;
+        }
+        
+        // Handle stroke click
+        function handleStrokeClick(event, index) {
+            event.stopPropagation();
+            
+            if (event.shiftKey) {
+                toggleSelection(index);
+            } else {
+                selectedIndices.clear();
+                selectedIndices.add(index);
+            }
+            
+            renderStrokeList();
+            renderSVG();
+            updateSelectionInfo();
+        }
+        
+        // Toggle selection
+        function toggleSelection(index) {
+            if (selectedIndices.has(index)) {
+                selectedIndices.delete(index);
+            } else {
+                selectedIndices.add(index);
+            }
+            renderStrokeList();
+            renderSVG();
+            updateSelectionInfo();
+        }
+        
+        // Update selection info
+        function updateSelectionInfo() {
+            const info = document.getElementById('selection-info');
+            const controls = document.getElementById('transform-controls');
+            
+            if (selectedIndices.size === 0) {
+                info.textContent = '未選取任何筆劃';
+                controls.classList.add('hidden');
+                return;
+            }
+            
+            info.textContent = `已選取 ${selectedIndices.size} 個筆劃`;
+            controls.classList.remove('hidden');
+            
+            // Update transform controls
+            const firstSelected = projectState.strokes.find(s => s.index === [...selectedIndices][0]);
+            if (firstSelected) {
+                document.getElementById('rotation-slider').value = firstSelected.rotation;
+                document.getElementById('rotation-value').textContent = `${firstSelected.rotation}°`;
+                
+                document.getElementById('mirror-h-btn').classList.toggle('active', firstSelected.mirror_h);
+                document.getElementById('mirror-v-btn').classList.toggle('active', firstSelected.mirror_v);
+            }
+        }
+        
+        // Rotation slider
+        document.getElementById('rotation-slider').addEventListener('input', (e) => {
+            const rotation = parseInt(e.target.value);
+            document.getElementById('rotation-value').textContent = `${rotation}°`;
+            
+            selectedIndices.forEach(idx => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) stroke.rotation = rotation;
+            });
+            
+            renderSVG();
+        });
+        
+        // Toggle mirror
+        function toggleMirror(type) {
+            if (selectedIndices.size === 0) return;
+            
+            const firstSelected = projectState.strokes.find(s => s.index === [...selectedIndices][0]);
+            if (!firstSelected) return;
+            
+            const prop = type === 'h' ? 'mirror_h' : 'mirror_v';
+            firstSelected[prop] = !firstSelected[prop];
+            
+            // Apply to all selected
+            selectedIndices.forEach(idx => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) stroke[prop] = firstSelected[prop];
+            });
+            
+            updateSelectionInfo();
+            renderSVG();
+        }
+        
+        // Reset transforms
+        function resetTransforms() {
+            selectedIndices.forEach(idx => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) {
+                    stroke.rotation = 0;
+                    stroke.translate_x = 0;
+                    stroke.translate_y = 0;
+                    stroke.mirror_h = false;
+                    stroke.mirror_v = false;
+                }
+            });
+            
+            updateSelectionInfo();
+            renderSVG();
+        }
+        
+        // Export SVG
+        async function exportSVG() {
+            if (!projectState) return;
+            
+            try {
+                const response = await fetch('/api/export/svg');
+                if (!response.ok) throw new Error('Export failed');
+                
+                const svgText = await response.text();
+                const blob = new Blob([svgText], { type: 'image/svg+xml' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${projectState.character}_export.svg`;
+                a.click();
+                
+                URL.revokeObjectURL(url);
+                showMessage('SVG 已匯出', 'success');
+            } catch (error) {
+                showMessage('匯出失敗: ' + error.message, 'error');
+            }
+        }
+        
+        // Export JSON
+        async function exportJSON() {
+            if (!projectState) return;
+            
+            try {
+                const response = await fetch('/api/export/json');
+                if (!response.ok) throw new Error('Export failed');
+                
+                const data = await response.json();
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${data.character}_export.json`;
+                a.click();
+                
+                URL.revokeObjectURL(url);
+                showMessage('JSON 已匯出', 'success');
+            } catch (error) {
+                showMessage('匯出失敗: ' + error.message, 'error');
+            }
+        }
+        
+        // Show message
+        function showMessage(text, type = 'info') {
+            const container = document.getElementById('message-container');
+            container.innerHTML = `<div class="message ${type}">${text}</div>`;
+            
+            setTimeout(() => {
+                container.innerHTML = '';
+            }, 3000);
+        }
+        
+        // Enter key to load
+        document.getElementById('char-input').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') loadCharacter();
+        });
+    </script>
+</body>
+</html>
