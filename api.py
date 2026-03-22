@@ -35,6 +35,7 @@ class StrokeTransform(BaseModel):
     translate_y: float = 0
     mirror_h: bool = False
     mirror_v: bool = False
+    scale: float = 1.0
 
 
 class StrokeUpdate(BaseModel):
@@ -51,6 +52,7 @@ class StrokeResponse(BaseModel):
     translate_y: float = 0
     mirror_h: bool = False
     mirror_v: bool = False
+    scale: float = 1.0
 
 
 class ProjectState(BaseModel):
