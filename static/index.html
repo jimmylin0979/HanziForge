@@ -312,11 +312,24 @@
             
             <div id="transform-controls" class="hidden">
                 <div class="control-group">
+                    <h3>縮放</h3>
+                    <div class="slider-container">
+                        <input type="range" id="scale-slider" min="50" max="200" value="100" step="5">
+                        <span id="scale-value" class="slider-value">100%</span>
+                    </div>
+                </div>
+                
+                <div class="control-group">
                     <h3>旋轉</h3>
                     <div class="slider-container">
                         <input type="range" id="rotation-slider" min="-180" max="180" value="0" step="1">
                         <span id="rotation-value" class="slider-value">0°</span>
                     </div>
+                </div>
+                
+                <div class="control-group">
+                    <h3>拖曳移動</h3>
+                    <p style="font-size: 12px; color: #666;">直接在畫布上拖曳選中的筆劃</p>
                 </div>
                 
                 <div class="control-group">
@@ -359,9 +372,12 @@
         // State
         let projectState = null;
         let selectedIndices = new Set();
-        let isSelecting = false;
-        let selectionStart = null;
-        let selectionBox = null;
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let dragStrokeIndices = [];
+        let dragStartTranslateX = [];
+        let dragStartTranslateY = [];
         
         // Colors for strokes
         const COLORS = [
@@ -494,6 +510,84 @@
             
             svg.innerHTML = strokesHtml;
             console.log('SVG rendered with', projectState.strokes.length, 'strokes');
+            
+            // Add drag events to the SVG
+            svg.addEventListener('mousedown', handleMouseDown);
+            svg.addEventListener('mousemove', handleMouseMove);
+            svg.addEventListener('mouseup', handleMouseUp);
+            svg.addEventListener('mouseleave', handleMouseUp);
+        }
+        
+        // Get SVG coordinates from mouse event
+        function getSvgCoords(event) {
+            const svg = document.getElementById('stroke-svg');
+            const rect = svg.getBoundingClientRect();
+            const scaleX = 540 / rect.width;
+            const scaleY = 540 / rect.height;
+            return {
+                x: (event.clientX - rect.left) * scaleX,
+                y: (event.clientY - rect.top) * scaleY
+            };
+        }
+        
+        // Handle mouse down - start drag if clicking on selected stroke
+        function handleMouseDown(event) {
+            if (selectedIndices.size === 0) return;
+            
+            const target = event.target;
+            if (!target.classList.contains('stroke-path')) return;
+            
+            const index = parseInt(target.dataset.index);
+            if (!selectedIndices.has(index)) return;
+            
+            event.preventDefault();
+            isDragging = true;
+            const coords = getSvgCoords(event);
+            dragStartX = coords.x;
+            dragStartY = coords.y;
+            
+            // Store initial translate values
+            dragStrokeIndices = [];
+            dragStartTranslateX = [];
+            dragStartTranslateY = [];
+            selectedIndices.forEach(idx => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) {
+                    dragStrokeIndices.push(idx);
+                    dragStartTranslateX.push(stroke.translate_x || 0);
+                    dragStartTranslateY.push(stroke.translate_y || 0);
+                }
+            });
+            
+            svg.style.cursor = 'move';
+        }
+        
+        // Handle mouse move - drag selected strokes
+        function handleMouseMove(event) {
+            if (!isDragging || dragStrokeIndices.length === 0) return;
+            
+            const coords = getSvgCoords(event);
+            const dx = coords.x - dragStartX;
+            const dy = coords.y - dragStartY;
+            
+            dragStrokeIndices.forEach((idx, i) => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) {
+                    stroke.translate_x = dragStartTranslateX[i] + dx;
+                    stroke.translate_y = dragStartTranslateY[i] + dy;
+                }
+            });
+            
+            renderSVG();
+        }
+        
+        // Handle mouse up - end drag
+        function handleMouseUp(event) {
+            if (isDragging) {
+                isDragging = false;
+                const svg = document.getElementById('stroke-svg');
+                svg.style.cursor = 'default';
+            }
         }
         
         // Transform path with current transforms
@@ -507,6 +601,8 @@
                 return stroke.path; // Fallback to original path
             }
             
+            const scale = stroke.scale || 1.0;
+            
             // Apply transforms
             const transformed = points.map(p => {
                 let px = p.x;
@@ -515,6 +611,12 @@
                 // Translate relative to center
                 px -= center.x;
                 py -= center.y;
+                
+                // Scale
+                if (scale !== 1.0) {
+                    px *= scale;
+                    py *= scale;
+                }
                 
                 // Mirror
                 if (stroke.mirror_h) px = -px;
@@ -611,6 +713,9 @@
             // Update transform controls
             const firstSelected = projectState.strokes.find(s => s.index === [...selectedIndices][0]);
             if (firstSelected) {
+                document.getElementById('scale-slider').value = (firstSelected.scale || 1.0) * 100;
+                document.getElementById('scale-value').textContent = `${Math.round((firstSelected.scale || 1.0) * 100)}%`;
+                
                 document.getElementById('rotation-slider').value = firstSelected.rotation;
                 document.getElementById('rotation-value').textContent = `${firstSelected.rotation}°`;
                 
@@ -618,6 +723,19 @@
                 document.getElementById('mirror-v-btn').classList.toggle('active', firstSelected.mirror_v);
             }
         }
+        
+        // Scale slider
+        document.getElementById('scale-slider').addEventListener('input', (e) => {
+            const scale = parseInt(e.target.value) / 100;
+            document.getElementById('scale-value').textContent = `${e.target.value}%`;
+            
+            selectedIndices.forEach(idx => {
+                const stroke = projectState.strokes.find(s => s.index === idx);
+                if (stroke) stroke.scale = scale;
+            });
+            
+            renderSVG();
+        });
         
         // Rotation slider
         document.getElementById('rotation-slider').addEventListener('input', (e) => {
@@ -662,6 +780,7 @@
                     stroke.translate_y = 0;
                     stroke.mirror_h = false;
                     stroke.mirror_v = false;
+                    stroke.scale = 1.0;
                 }
             });
             
