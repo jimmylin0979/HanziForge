@@ -90,7 +90,7 @@ def main():
 
     pngs = []
     for i in range(1, num_strokes + 1):
-        png_path = png_dir / f"9ad8_{i:02d}.png"
+        png_path = png_dir / f"{prefix}_{i:02d}.png"
         if png_path.exists():
             # 用 IMREAD_UNCHANGED 讀取 RGBA
             img = cv2.imread(str(png_path), cv2.IMREAD_UNCHANGED)
@@ -102,7 +102,7 @@ def main():
 
     print("\n比對差異...")
     for i in range(num_strokes):
-        output_path = output_dir / f"{char}_stroke_{i + 1:02d}.svg"
+        output_path = output_dir / f"{char}" / f"{char}_stroke_{i + 1:02d}.svg"
 
         if i == 0:
             # 第一筆：取第一張圖的 alpha 通道
@@ -112,14 +112,14 @@ def main():
         else:
             diff_mask = find_diff(pngs[i - 1], pngs[i])
 
-        num_contours = create_colored_stroke(diff_mask, COLORS[i], output_path)
+        num_contours = create_colored_stroke(diff_mask, COLORS[i % len(COLORS)], output_path)
         pixel_count = cv2.countNonZero(diff_mask)
         print(f"  產生: {output_path.name} (筆劃{i + 1}, 像素差異: {pixel_count}, 輪廓數: {num_contours})")
 
         if pixel_count == 0:
             print(f"    ⚠️ 警告: 筆劃 {i + 1} 沒有差異區域!")
 
-    print(f"\n完成！")
+    print("\n完成！")
 
 
 if __name__ == "__main__":

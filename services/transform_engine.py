@@ -139,10 +139,11 @@ def _transform_point(
     translate_y: float,
     mirror_h: bool,
     mirror_v: bool,
+    scale: float = 1.0,
 ) -> Tuple[float, float]:
     """
     Apply transformations to a single point.
-    Order: mirror -> rotate -> translate
+    Order: translate-rel -> scale -> mirror -> rotate -> translate-back
 
     Args:
         x, y: Original point coordinates
@@ -152,6 +153,7 @@ def _transform_point(
         translate_y: Translation along y-axis
         mirror_h: Horizontal mirror (reflect over y-axis through center)
         mirror_v: Vertical mirror (reflect over x-axis through center)
+        scale: Scale factor (default 1.0)
 
     Returns:
         Transformed (x, y) tuple
@@ -162,13 +164,17 @@ def _transform_point(
     rel_x = x - cx
     rel_y = y - cy
 
-    # Step 2: Apply mirror transformations
+    # Step 2: Apply scale
+    rel_x *= scale
+    rel_y *= scale
+
+    # Step 3: Apply mirror transformations
     if mirror_h:
         rel_x = -rel_x
     if mirror_v:
         rel_y = -rel_y
 
-    # Step 3: Apply rotation around center
+    # Step 4: Apply rotation around center
     if rotation != 0.0:
         angle_rad = math.radians(rotation)
         cos_a = math.cos(angle_rad)
@@ -178,7 +184,7 @@ def _transform_point(
         new_rel_y = rel_x * sin_a + rel_y * cos_a
         rel_x, rel_y = new_rel_x, new_rel_y
 
-    # Step 4: Translate back from center and apply translation offset
+    # Step 5: Translate back from center and apply translation offset
     new_x = rel_x + cx + translate_x
     new_y = rel_y + cy + translate_y
 
@@ -193,6 +199,7 @@ def transform_path(
     translate_y: float,
     mirror_h: bool = False,
     mirror_v: bool = False,
+    scale: float = 1.0,
 ) -> str:
     result_parts = []
     current_x = 0.0
@@ -220,7 +227,15 @@ def transform_path(
                     y += current_y
 
                 new_x, new_y = _transform_point(
-                    x, y, center, rotation, translate_x, translate_y, mirror_h, mirror_v
+                    x,
+                    y,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale,
                 )
 
                 cmd_str = "M" if cmd in "Mm" else "L"

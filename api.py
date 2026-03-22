@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """FastAPI Stroke Editor Backend."""
 
+import sys
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional
-import json
 
 from services.stroke_service import StrokeService
-from services.transform_engine import transform_path, parse_svg_path
+from services.transform_engine import transform_path
 from services.export_service import ExportService
+from extract_strokes import main as extract_main
 
 # Constants
 CANVAS_SIZE = 540
@@ -82,6 +82,22 @@ async def get_strokes(character: str):
     if not strokes:
         # Try downloading
         stroke_service.download_stroke_order(character, DEFAULT_OUTPUT_DIR)
+
+        # Extract strokes from downloaded PNG files
+        original_argv = sys.argv
+        try:
+            sys.argv = [
+                "extract_strokes.py",
+                character,
+                "--output-dir",
+                str(DEFAULT_OUTPUT_DIR),
+            ]
+            extract_main()
+        except Exception as ex:
+            print(ex)
+        finally:
+            sys.argv = original_argv
+
         strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 
     if not strokes:
@@ -174,6 +190,7 @@ async def get_rendered_strokes():
             translate_y=stroke.translate_y,
             mirror_h=stroke.mirror_h,
             mirror_v=stroke.mirror_v,
+            scale=stroke.scale,
         )
         rendered.append(
             {
@@ -206,15 +223,16 @@ async def export_svg():
             translate_y=stroke.translate_y,
             mirror_h=stroke.mirror_h,
             mirror_v=stroke.mirror_v,
+            scale=stroke.scale,
         )
         paths_html.append(f'<path d="{transformed_path}" fill="{stroke.color}"/>')
 
-    svg_content = f'''<?xml version="1.0" encoding="UTF-8"?>
+    svg_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg width="{CANVAS_SIZE}" height="{CANVAS_SIZE}" 
      viewBox="0 0 {CANVAS_SIZE} {CANVAS_SIZE}"
      xmlns="http://www.w3.org/2000/svg">
     {"".join(paths_html)}
-</svg>'''
+</svg>"""
 
     return HTMLResponse(content=svg_content, media_type="image/svg+xml")
 
@@ -251,4 +269,4 @@ async def export_json():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8080)
+    uvicorn.run("api:app", host="0.0.0.0", port=8080, log_level="debug", reload=True)

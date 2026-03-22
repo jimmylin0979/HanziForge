@@ -259,7 +259,7 @@ def main():
 
     # 顯示開始訊息
     print(f"\n{'=' * 50}")
-    print(f"開始下載筆順資源")
+    print("開始下載筆順資源")
     print(f"字元: {char}")
     print(f"輸出目錄: {output_dir}")
     print(f"{'=' * 50}\n")
@@ -273,13 +273,13 @@ def main():
         print(f"  [完成] 已儲存為 {char}_stroke_card.{args.format}.zip")
 
     # 下載字符圖片
-    print(f"\n[2/2] 下載字符圖片...")
+    print("\n[2/2] 下載字符圖片...")
     if downloader.download_char_image(char):
         print(f"  [完成] 已儲存為 {char}_image.png")
 
     # 顯示完成訊息
     print(f"\n{'=' * 50}")
-    print(f"下載完成！")
+    print("下載完成！")
     print(f"輸出目錄: {output_dir.absolute()}")
     print(f"{'=' * 50}\n")
 

@@ -792,48 +792,61 @@
         async function exportSVG() {
             if (!projectState) return;
             
-            try {
-                const response = await fetch('/api/export/svg');
-                if (!response.ok) throw new Error('Export failed');
-                
-                const svgText = await response.text();
-                const blob = new Blob([svgText], { type: 'image/svg+xml' });
-                const url = URL.createObjectURL(blob);
-                
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${projectState.character}_export.svg`;
-                a.click();
-                
-                URL.revokeObjectURL(url);
-                showMessage('SVG 已匯出', 'success');
-            } catch (error) {
-                showMessage('匯出失敗: ' + error.message, 'error');
-            }
+            const pathsHtml = [];
+            projectState.strokes.forEach(stroke => {
+                const transformedPath = transformPath(stroke);
+                pathsHtml.push(`<path d="${transformedPath}" fill="${stroke.color || '#FF0000'}"/>`);
+            });
+            
+            const svgContent = `<?xml version="1.0" encoding="UTF-8"?>
+<svg width="540" height="540" viewBox="0 0 540 540" xmlns="http://www.w3.org/2000/svg">
+    ${pathsHtml.join('')}
+</svg>`;
+            
+            const blob = new Blob([svgContent], { type: 'image/svg+xml' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${projectState.character}_export.svg`;
+            a.click();
+            
+            URL.revokeObjectURL(url);
+            showMessage('SVG 已匯出', 'success');
         }
         
         // Export JSON
-        async function exportJSON() {
+        function exportJSON() {
             if (!projectState) return;
             
-            try {
-                const response = await fetch('/api/export/json');
-                if (!response.ok) throw new Error('Export failed');
-                
-                const data = await response.json();
-                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${data.character}_export.json`;
-                a.click();
-                
-                URL.revokeObjectURL(url);
-                showMessage('JSON 已匯出', 'success');
-            } catch (error) {
-                showMessage('匯出失敗: ' + error.message, 'error');
-            }
+            const data = {
+                character: projectState.character,
+                canvas_size: [540, 540],
+                strokes: projectState.strokes.map(s => ({
+                    index: s.index,
+                    path: s.path,
+                    color: s.color,
+                    transform: {
+                        rotation: s.rotation,
+                        translate_x: s.translate_x,
+                        translate_y: s.translate_y,
+                        mirror_h: s.mirror_h,
+                        mirror_v: s.mirror_v,
+                        scale: s.scale,
+                    },
+                })),
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${projectState.character}_export.json`;
+            a.click();
+            
+            URL.revokeObjectURL(url);
+            showMessage('JSON 已匯出', 'success');
         }
         
         // Show message

@@ -72,7 +72,7 @@ def run_download(char: str, fmt: str, output_dir: Path) -> bool:
 
         print(f"[1/2] 下載筆順字卡 ({fmt})...")
         downloader.download_stroke_card(char, fmt)
-        print(f"[2/2] 下載字符圖片...")
+        print("[2/2] 下載字符圖片...")
         downloader.download_char_image(char)
 
         if check_downloaded(char, output_dir):
@@ -219,7 +219,7 @@ def run_full_pipeline(
     print(f"\n{'=' * 50}")
     print(f"{EMOJI['success']} 完整流程執行完畢!")
     print(f"{'=' * 50}")
-    print(f"\n輸出檔案:")
+    print("\n輸出檔案:")
     print(f"  筆順圖片: {output_dir / char}/")
     print(f"  筆劃 SVG: {output_dir / char}_stroke_*.svg")
     print(f"  變化版本: {variations_dir / char}_variation_*.svg")

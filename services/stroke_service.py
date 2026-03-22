@@ -2,6 +2,7 @@
 """Stroke service for downloading and parsing stroke order data."""
 
 import xml.etree.ElementTree as ET
+import os
 from pathlib import Path
 
 # Reuse StrokeOrderDownloader from download_stroke_order.py
@@ -49,19 +50,20 @@ class StrokeService:
         downloader = StrokeOrderDownloader(output_dir)
 
         # Download SVG stroke card
-        success = downloader.download_stroke_card(character, "svg")
+        success = downloader.download_stroke_card(character, "png")
 
-        if success:
-            # Unzip the downloaded stroke card
-            import os
-            import zipfile
+        # TODO: remove here or the logic in download_stroke_card
+        # if success:
+        #     # Unzip the downloaded stroke card
+        #     import os
+        #     import zipfile
 
-            zip_path = output_dir / f"{character}_stroke_card.svg.zip"
-            if zip_path.exists():
-                with zipfile.ZipFile(zip_path, "r") as zip_ref:
-                    zip_ref.extractall(output_dir)
-                # Clean up zip file
-                zip_path.unlink()
+        #     zip_path = output_dir / f"{character}_stroke_card.png.zip"
+        #     if zip_path.exists():
+        #         with zipfile.ZipFile(zip_path, "r") as zip_ref:
+        #             zip_ref.extractall(output_dir)
+        #         # Clean up zip file
+        #         zip_path.unlink()
 
         return success
 
@@ -78,7 +80,7 @@ class StrokeService:
             translate_x, translate_y, mirror_h, mirror_v.
             Returns empty list if no SVG files found.
         """
-        output_dir = Path(output_dir)
+        output_dir = Path(os.path.join(output_dir, character))
         svg_pattern = output_dir / f"{character}_stroke_*.svg"
         svg_files = sorted(output_dir.glob(f"{character}_stroke_*.svg"))
 
