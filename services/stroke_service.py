@@ -10,16 +10,16 @@ from download_stroke_order import StrokeOrderDownloader
 
 # Colors from extract_strokes.py
 COLORS = [
-    "#FF0000",
-    "#FF7F00",
-    "#FFFF00",
-    "#00FF00",
-    "#00FFFF",
-    "#0000FF",
-    "#8B00FF",
-    "#FF00FF",
-    "#FF69B4",
-    "#00CED1",
+    "#000000",
+    # "#FF7F00",
+    # "#FFFF00",
+    # "#00FF00",
+    # "#00FFFF",
+    # "#0000FF",
+    # "#8B00FF",
+    # "#FF00FF",
+    # "#FF69B4",
+    # "#00CED1",
 ]
 
 

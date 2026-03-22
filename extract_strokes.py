@@ -7,16 +7,16 @@ import cv2
 from pathlib import Path
 
 COLORS = [
-    "#FF0000",
-    "#FF7F00",
-    "#FFFF00",
-    "#00FF00",
-    "#00FFFF",
-    "#0000FF",
-    "#8B00FF",
-    "#FF00FF",
-    "#FF69B4",
-    "#00CED1",
+    "#000000",
+    # "#FF7F00",
+    # "#FFFF00",
+    # "#00FF00",
+    # "#00FFFF",
+    # "#0000FF",
+    # "#8B00FF",
+    # "#FF00FF",
+    # "#FF69B4",
+    # "#00CED1",
 ]
 
 
