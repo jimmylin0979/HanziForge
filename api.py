@@ -1,17 +1,181 @@
 #!/usr/bin/env python3
 """FastAPI Stroke Editor Backend."""
 
+import asyncio
+import queue
 import sys
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.sse import ServerSentEvent, EventSourceResponse
 from pydantic import BaseModel
 from typing import Optional
 
 from services.stroke_service import StrokeService
 from services.transform_engine import transform_path
 from services.export_service import ExportService
-from extract_strokes import main as extract_main
+from extract_strokes import extract_strokes
+
+
+class ProgressManager:
+    """
+    Manages SSE progress events for character download/extract operations.
+
+    Stores async queues per character to stream progress events to clients.
+    """
+
+    def __init__(self):
+        self._async_queues: dict[str, asyncio.Queue] = {}
+        self._sync_queues: dict[str, queue.Queue] = {}
+
+    def get_sync_queue(self, character: str) -> queue.Queue:
+        """Get or create a thread-safe queue for a character."""
+        if character not in self._sync_queues:
+            self._sync_queues[character] = queue.Queue()
+        return self._sync_queues[character]
+
+    async def emit(self, character: str, event: dict) -> None:
+        """Emit a progress event for a character."""
+        if character in self._async_queues:
+            await self._async_queues[character].put(event)
+
+    async def progress(
+        self,
+        character: str,
+        stage: str,
+        step: int,
+        total_steps: int,
+        percent: float,
+        message: str,
+    ) -> None:
+        """Emit a progress event."""
+        await self.emit(
+            character,
+            {
+                "event": "progress",
+                "stage": stage,
+                "step": step,
+                "total_steps": total_steps,
+                "percent": percent,
+                "message": message,
+            },
+        )
+
+    async def complete(self, character: str) -> None:
+        """Emit a complete event."""
+        await self.emit(
+            character,
+            {
+                "event": "complete",
+                "stage": "",
+                "step": 0,
+                "total_steps": 0,
+                "percent": 100.0,
+                "message": "完成",
+            },
+        )
+        await self._cleanup(character)
+
+    async def error(self, character: str, message: str) -> None:
+        """Emit an error event."""
+        await self.emit(
+            character,
+            {
+                "event": "error",
+                "stage": "",
+                "step": 0,
+                "total_steps": 0,
+                "percent": 0.0,
+                "message": message,
+            },
+        )
+        await self._cleanup(character)
+
+    async def _cleanup(self, character: str) -> None:
+        await asyncio.sleep(1)
+        if character in self._async_queues:
+            del self._async_queues[character]
+        if character in self._sync_queues:
+            del self._sync_queues[character]
+
+    def create_callback(self, character: str):
+        """Create a progress callback function for a character."""
+        sync_queue = self.get_sync_queue(character)
+
+        def callback(event: dict) -> None:
+            sync_queue.put(event)
+            if character in self._async_queues:
+                self._async_queues[character].put_nowait(event)
+
+        return callback
+
+    def ensure_async_queue(self, character: str) -> asyncio.Queue:
+        """Ensure async queue exists, creating from sync queue if needed."""
+        if character not in self._async_queues:
+            self._async_queues[character] = asyncio.Queue()
+            sync_q = self._sync_queues.get(character)
+            if sync_q:
+                while not sync_q.empty():
+                    try:
+                        event = sync_q.get_nowait()
+                        self._async_queues[character].put_nowait(event)
+                    except queue.Empty:
+                        break
+        return self._async_queues[character]
+
+    async def event_generator(self, character: str):
+        """Generate SSE events for a character."""
+        queue = self.ensure_async_queue(character)
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=30.0)
+                yield ServerSentEvent(
+                    event=event.get("event", "progress"),
+                    data=str(event),
+                )
+                if event.get("event") in ("complete", "error"):
+                    break
+            except asyncio.TimeoutError:
+                yield ServerSentEvent(event="ping", data="")
+
+
+progress_manager = ProgressManager()
+
+# ============================================================================
+# SSE PROGRESS EVENT SCHEMA
+# ============================================================================
+#
+# The SSE progress event schema defines the structure for real-time progress
+# updates when downloading and extracting Chinese character strokes.
+#
+# Event types:
+#   - start    : Operation has begun (download or extract)
+#   - progress : Intermediate progress update
+#   - stage_complete : Current stage finished
+#   - complete : All operations finished successfully
+#   - error    : Operation failed with error
+#
+# Each event is emitted as a Server-Sent Event with the following data format:
+#
+#   SSE_EVENT_SCHEMA = {
+#       "event": str,      # Event type: "start" | "progress" | "stage_complete" | "complete" | "error"
+#       "stage": str,      # Current stage: "download" | "extract"
+#       "step": int,       # Current step number (0-indexed)
+#       "total_steps": int,# Total number of steps in this stage
+#       "percent": float,  # Overall progress percentage (0.0 - 100.0)
+#       "message": str,    # Human-readable status message (e.g., "筆劃 3/11")
+#   }
+#
+# Example events:
+#   - start:    {"event": "start", "stage": "download", "step": 0, "total_steps": 2, "percent": 0.0, "message": "開始下載筆順資源..."}
+#   - progress: {"event": "progress", "stage": "download", "step": 0, "total_steps": 2, "percent": 25.0, "message": "下載中: 1/2"}
+#   - complete: {"event": "complete", "stage": "extract", "step": 11, "total_steps": 11, "percent": 100.0, "message": "完成"}
+#   - error:    {"event": "error", "stage": "download", "step": 0, "total_steps": 2, "percent": 0.0, "message": "下載失敗: 網路錯誤"}
+#
+# Callback signature for progress:
+#   def progress_callback(event: dict) -> None
+#
+# ============================================================================
 
 # Constants
 CANVAS_SIZE = 540
@@ -72,6 +236,12 @@ async def root():
     return FileResponse(html_path)
 
 
+@app.get("/api/progress/{character}")
+async def get_progress(character: str):
+    """SSE endpoint for streaming progress events."""
+    return EventSourceResponse(progress_manager.event_generator(character))
+
+
 @app.get("/api/strokes/{character}")
 async def get_strokes(character: str):
     """Get strokes for a character."""
@@ -80,23 +250,71 @@ async def get_strokes(character: str):
     strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 
     if not strokes:
-        # Try downloading
-        stroke_service.download_stroke_order(character, DEFAULT_OUTPUT_DIR)
+        # Emit start event
+        progress_manager.ensure_async_queue(character)
+        await progress_manager.emit(
+            character,
+            {
+                "event": "start",
+                "stage": "download",
+                "step": 0,
+                "total_steps": 2,
+                "percent": 0.0,
+                "message": "開始下載筆順資源...",
+            },
+        )
 
-        # Extract strokes from downloaded PNG files
-        original_argv = sys.argv
+        def progress_callback(event: dict) -> None:
+            progress_manager.create_callback(character)(event)
+
         try:
-            sys.argv = [
-                "extract_strokes.py",
+            await asyncio.to_thread(
+                stroke_service.download_stroke_order,
                 character,
-                "--output-dir",
-                str(DEFAULT_OUTPUT_DIR),
-            ]
-            extract_main()
+                DEFAULT_OUTPUT_DIR,
+                progress_callback=progress_callback,
+            )
         except Exception as ex:
+            await progress_manager.error(character, f"下載失敗: {ex}")
+            raise HTTPException(status_code=500, detail=str(ex))
+
+        # Emit extract start
+        await progress_manager.emit(
+            character,
+            {
+                "event": "progress",
+                "stage": "extract",
+                "step": 0,
+                "total_steps": 1,
+                "percent": 50.0,
+                "message": "開始提取筆劃...",
+            },
+        )
+        await progress_manager.emit(
+            character,
+            {
+                "event": "progress",
+                "stage": "extract",
+                "step": 0,
+                "total_steps": 1,
+                "percent": 50.0,
+                "message": "開始提取筆劃...",
+            },
+        )
+
+        try:
+            await asyncio.to_thread(
+                extract_strokes,
+                character,
+                DEFAULT_OUTPUT_DIR,
+                progress_callback=progress_callback,
+            )
+        except Exception as ex:
+            await progress_manager.error(character, f"提取失敗: {ex}")
             print(ex)
-        finally:
-            sys.argv = original_argv
+
+        # Emit complete
+        await progress_manager.complete(character)
 
         strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 

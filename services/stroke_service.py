@@ -4,6 +4,7 @@
 import xml.etree.ElementTree as ET
 import os
 from pathlib import Path
+from typing import Callable, Optional
 
 # Reuse StrokeOrderDownloader from download_stroke_order.py
 from download_stroke_order import StrokeOrderDownloader
@@ -11,15 +12,6 @@ from download_stroke_order import StrokeOrderDownloader
 # Colors from extract_strokes.py
 COLORS = [
     "#000000",
-    # "#FF7F00",
-    # "#FFFF00",
-    # "#00FF00",
-    # "#00FFFF",
-    # "#0000FF",
-    # "#8B00FF",
-    # "#FF00FF",
-    # "#FF69B4",
-    # "#00CED1",
 ]
 
 
@@ -35,35 +27,27 @@ class StrokeService:
         """Initialize the stroke service."""
         pass
 
-    def download_stroke_order(self, character: str, output_dir: Path) -> bool:
+    def download_stroke_order(
+        self,
+        character: str,
+        output_dir: Path,
+        progress_callback: Optional[Callable[[dict], None]] = None,
+    ) -> bool:
         """
         Download stroke order resources for a character.
 
         Args:
             character: The Chinese character to download strokes for.
             output_dir: Directory to save downloaded files.
+            progress_callback: Optional callback for progress updates.
 
         Returns:
             True if download succeeded, False otherwise.
         """
         output_dir = Path(output_dir)
-        downloader = StrokeOrderDownloader(output_dir)
+        downloader = StrokeOrderDownloader(output_dir, progress_callback)
 
-        # Download SVG stroke card
         success = downloader.download_stroke_card(character, "png")
-
-        # TODO: remove here or the logic in download_stroke_card
-        # if success:
-        #     # Unzip the downloaded stroke card
-        #     import os
-        #     import zipfile
-
-        #     zip_path = output_dir / f"{character}_stroke_card.png.zip"
-        #     if zip_path.exists():
-        #         with zipfile.ZipFile(zip_path, "r") as zip_ref:
-        #             zip_ref.extractall(output_dir)
-        #         # Clean up zip file
-        #         zip_path.unlink()
 
         return success
 

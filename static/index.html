@@ -261,6 +261,93 @@
             background: #e8f5e9;
             color: #2e7d32;
         }
+        
+        .progress-container {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px 50px;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+            min-width: 280px;
+        }
+        
+        /* Spinner Animation */
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #e0e0e0;
+            border-top: 4px solid #1976d2;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .progress-bar-wrapper {
+            width: 300px;
+            background: #e0e0e0;
+            border-radius: 10px;
+            overflow: hidden;
+            margin: 15px 0;
+        }
+        
+        .progress-bar {
+            height: 20px;
+            background: linear-gradient(90deg, #1976d2, #42a5f5);
+            border-radius: 10px;
+            transition: width 0.3s ease;
+            width: 0%;
+        }
+        
+        .progress-text {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 10px;
+        }
+        
+        .progress-percent {
+            font-size: 24px;
+            font-weight: bold;
+            color: #1976d2;
+        }
+        
+        .error-container {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px 50px;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+        }
+        
+        .error-message {
+            color: #c62828;
+            margin-bottom: 15px;
+            font-size: 16px;
+        }
+        
+        .btn-retry {
+            background: #ff9800;
+            color: white;
+            padding: 10px 20px;
+        }
+        
+        .btn-retry:hover {
+            background: #f57c00;
+        }
     </style>
 </head>
 <body>
@@ -292,6 +379,20 @@
         
         <!-- Center Panel: SVG Canvas -->
         <div class="center-panel">
+            <div id="progress-container" class="progress-container hidden">
+                <div class="spinner" id="spinner"></div>
+                <div class="progress-text" id="progress-text">準備中...</div>
+                <div class="progress-bar-wrapper">
+                    <div class="progress-bar" id="progress-bar"></div>
+                </div>
+                <div class="progress-percent" id="progress-percent">0%</div>
+            </div>
+            
+            <div id="error-container" class="error-container hidden">
+                <div class="error-message" id="error-message"></div>
+                <button class="btn-retry" onclick="retryLoad()">重試</button>
+            </div>
+            
             <div class="canvas-container">
                 <svg id="stroke-svg" width="540" height="540" viewBox="0 0 540 540">
                     <text x="270" y="270" text-anchor="middle" fill="#999" font-size="24">
@@ -378,6 +479,10 @@
         let dragStrokeIndices = [];
         let dragStartTranslateX = [];
         let dragStartTranslateY = [];
+        let currentChar = '';
+        let eventSource = null;
+        let retryCount = 0;
+        const MAX_RETRIES = 1;
         
         // Colors for strokes
         const COLORS = [
@@ -393,12 +498,17 @@
                 return;
             }
             if (char.length !== 1) {
-                showMessage('請輸入單一字元', 'error');
+                showMessage('請輸入單一元', 'error');
                 return;
             }
             
-            showMessage(`正在載入 '${char}' 的筆劃...`, 'info');
+            currentChar = char;
+            retryCount = 0;
             
+            // Start SSE connection for progress
+            startProgressSSE(char);
+            
+            // Load the character
             try {
                 const response = await fetch(`/api/strokes/${encodeURIComponent(char)}`);
                 if (!response.ok) {
@@ -416,13 +526,119 @@
                 renderSVG();
                 updateSelectionInfo();
                 
+                hideProgressBar();
+                closeEventSource();
                 showMessage(`成功載入 ${projectState.strokes.length} 個筆劃`, 'success');
             } catch (error) {
-                showMessage(error.message, 'error');
+                showError(error.message);
                 console.error(error);
             }
         }
         
+        // Start SSE connection for progress updates
+        function startProgressSSE(char) {
+            // Close existing connection
+            if (eventSource) {
+                eventSource.close();
+            }
+            
+            // Show progress bar
+            showProgressBar();
+            
+            // Connect to SSE endpoint
+            eventSource = new EventSource(`/api/progress/${encodeURIComponent(char)}`);
+            
+            eventSource.addEventListener('start', (e) => {
+                const data = JSON.parse(e.data);
+                updateProgress(data);
+            });
+            
+            eventSource.addEventListener('progress', (e) => {
+                const data = JSON.parse(e.data);
+                updateProgress(data);
+            });
+            
+            eventSource.addEventListener('stage_complete', (e) => {
+                const data = JSON.parse(e.data);
+                updateProgress(data);
+            });
+            
+            eventSource.addEventListener('complete', (e) => {
+                hideProgressBar();
+                closeEventSource();
+            });
+            
+            eventSource.addEventListener('error', (e) => {
+                const data = JSON.parse(e.data);
+                showError(data.message || '發生錯誤');
+                closeEventSource();
+            });
+            
+            eventSource.addEventListener('ping', () => {
+                // Keep-alive, ignore
+            });
+            
+            eventSource.onerror = (err) => {
+                console.error('SSE error:', err);
+                closeEventSource();
+            };
+        }
+        
+        // Update progress bar
+        function updateProgress(data) {
+            const percent = Math.round(data.percent || 0);
+            const message = data.message || '';
+            
+            document.getElementById('progress-bar').style.width = `${percent}%`;
+            document.getElementById('progress-percent').textContent = `${percent}%`;
+            document.getElementById('progress-text').textContent = message;
+        }
+        
+        // Show progress bar
+        function showProgressBar() {
+            hideError();
+            document.getElementById('progress-container').classList.remove('hidden');
+            document.getElementById('progress-bar').style.width = '0%';
+            document.getElementById('progress-percent').textContent = '0%';
+            document.getElementById('progress-text').textContent = '準備中...';
+        }
+        
+        // Hide progress bar
+        function hideProgressBar() {
+            document.getElementById('progress-container').classList.add('hidden');
+        }
+        
+        // Show error
+        function showError(message) {
+            hideProgressBar();
+            document.getElementById('error-container').classList.remove('hidden');
+            document.getElementById('error-message').textContent = message;
+        }
+        
+        // Hide error
+        function hideError() {
+            document.getElementById('error-container').classList.add('hidden');
+        }
+        
+        // Close EventSource
+        function closeEventSource() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+        }
+        
+        // Retry loading
+        function retryLoad() {
+            hideError();
+            if (retryCount < MAX_RETRIES) {
+                retryCount++;
+                loadCharacter();
+            } else {
+                showMessage('已達最大重試次數，請稍後再試', 'error');
+            }
+        }
+
         // Render stroke list
         function renderStrokeList() {
             const list = document.getElementById('stroke-list');
