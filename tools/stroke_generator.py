@@ -124,9 +124,7 @@ class Stroke:
         quad_count = sum(1 for c in self.commands if isinstance(c, QuadTo))
         close_count = sum(1 for c in self.commands if isinstance(c, ClosePath))
 
-        return (
-            f"筆劃包含: {move_count} M, {line_count} L, {quad_count} Q, {close_count} z"
-        )
+        return f"筆劃包含: {move_count} M, {line_count} L, {quad_count} Q, {close_count} z"
 
 
 # ============================================================================
@@ -178,30 +176,22 @@ class PathParser:
 
             if cmd == "m":  # relative moveto (視為 absolute for simplicity)
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(
-                        MoveTo(Point(numbers[num_idx], numbers[num_idx + 1]))
-                    )
+                    stroke.commands.append(MoveTo(Point(numbers[num_idx], numbers[num_idx + 1])))
                     num_idx += 2
 
             elif cmd == "M":
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(
-                        MoveTo(Point(numbers[num_idx], numbers[num_idx + 1]))
-                    )
+                    stroke.commands.append(MoveTo(Point(numbers[num_idx], numbers[num_idx + 1])))
                     num_idx += 2
 
             elif cmd == "l":  # relative lineto
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(
-                        LineTo(Point(numbers[num_idx], numbers[num_idx + 1]))
-                    )
+                    stroke.commands.append(LineTo(Point(numbers[num_idx], numbers[num_idx + 1])))
                     num_idx += 2
 
             elif cmd == "L":
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(
-                        LineTo(Point(numbers[num_idx], numbers[num_idx + 1]))
-                    )
+                    stroke.commands.append(LineTo(Point(numbers[num_idx], numbers[num_idx + 1])))
                     num_idx += 2
 
             elif cmd == "q":  # relative quadto
@@ -314,6 +304,49 @@ class PathParser:
             "height": max(ys) - min(ys),
         }
 
+    def to_stroke_dict(self, path_d: str, description: str = "") -> dict:
+        """
+        將 SVG path 字串轉換為 stroke dict 格式
+
+        Args:
+            path_d: SVG path d 字串
+            description: 筆劃描述（可選）
+
+        Returns:
+            dict: 包含 "description", "start", "line_tos", "curves" 的字典
+
+        Example:
+            >>> parser = PathParser()
+            >>> d = parser.to_stroke_dict("M10 10L20 20Q30 30 40 40")
+            >>> print(d)
+            {'description': '', 'start': (10.0, 10.0), 'line_tos': [(20.0, 20.0)], 'curves': [((30.0, 30.0), (40.0, 40.0))]}
+        """
+        stroke = self.parse(path_d)
+
+        result = {
+            "description": description,
+            "start": None,
+            "line_tos": [],
+            "curves": [],
+        }
+
+        for cmd in stroke.commands:
+            if isinstance(cmd, MoveTo):
+                result["start"] = (cmd.point.x, cmd.point.y)
+            elif isinstance(cmd, LineTo):
+                result["line_tos"].append((cmd.point.x, cmd.point.y))
+            elif isinstance(cmd, QuadTo):
+                result["curves"].append(
+                    (
+                        (cmd.control_point.x, cmd.control_point.y),
+                        (cmd.end_point.x, cmd.end_point.y),
+                    )
+                )
+            elif isinstance(cmd, ClosePath):
+                pass  # 忽略 z 指令
+
+        return result
+
 
 # ============================================================================
 # 生成器
@@ -391,9 +424,7 @@ class StrokeGenerator:
                 elif p.get("type") == "L":
                     parts.append(f"L{p['x']:.6f}{p['y']:.6f}")
                 elif p.get("type") == "Q":
-                    parts.append(
-                        f"Q{p['cx']:.6f}{p['cy']:.6f}{p['ex']:.6f}{p['ey']:.6f}"
-                    )
+                    parts.append(f"Q{p['cx']:.6f}{p['cy']:.6f}{p['ex']:.6f}{p['ey']:.6f}")
 
         return "".join(parts)
 
@@ -489,6 +520,59 @@ STROKE_TUO_FIRST = {
     ],
 }
 
+STROKE_TUO_SECOND = {
+    "description": "\u6258\u5b57\u7b2c\u4e8c\u7b46\u5283",
+    "start": [134.2236328125, 185.0244140625],
+    "line_tos": [
+        [134.47265625, 139.951171875],
+        [124.51171875, 64.248046875],
+        [164.6044921875, 129.4921875],
+        [160.37109375, 178.5498046875],
+        [158.876953125, 202.9541015625],
+        [157.1337890625, 267.2021484375],
+        [156.38671875, 284.384765625],
+        [156.884765625, 337.4267578125],
+        [115.7958984375, 446.0009765625],
+        [80.68359375, 411.1376953125],
+        [104.58984375, 409.1455078125],
+        [131.484375, 304.8046875],
+        [131.7333984375, 281.6455078125],
+        [133.7255859375, 207.1875],
+        [134.2236328125, 185.0244140625],
+    ],
+    "curves": [
+        [[134.47265625, 115.048828125], [132.60498046875, 100.60546875]],
+        [[130.7373046875, 86.162109375], [128.49609375, 77.4462890625]],
+        [[123.017578125, 59.765625], [122.51953125, 55.90576171875]],
+        [[122.021484375, 52.0458984375], [123.64013671875, 49.8046875]],
+        [[125.2587890625, 47.5634765625], [130.48828125, 46.81640625]],
+        [[136.46484375, 46.318359375], [144.80712890625, 49.68017578125]],
+        [[153.1494140625, 53.0419921875], [162.6123046875, 58.14697265625]],
+        [[172.0751953125, 63.251953125], [175.18798828125, 68.60595703125]],
+        [[178.30078125, 73.9599609375], [178.0517578125, 77.9443359375]],
+        [[177.5537109375, 80.9326171875], [175.0634765625, 85.6640625]],
+        [[172.5732421875, 90.3955078125], [170.830078125, 94.50439453125]],
+        [[169.0869140625, 98.61328125], [167.5927734375, 107.080078125]],
+        [[161.3671875, 151.6552734375], [161.3671875, 154.6435546875]],
+        [[156.884765625, 350.625], [158.00537109375, 373.53515625]],
+        [[159.1259765625, 396.4453125], [159.25048828125, 404.4140625]],
+        [[159.375, 412.3828125], [158.6279296875, 418.359375]],
+        [[157.3828125, 428.0712890625], [153.77197265625, 437.783203125]],
+        [[150.1611328125, 447.4951171875], [145.30517578125, 453.9697265625]],
+        [[140.44921875, 460.4443359375], [136.2158203125, 462.685546875]],
+        [[131.982421875, 464.9267578125], [129.7412109375, 463.9306640625]],
+        [[127.998046875, 463.4326171875], [125.7568359375, 460.1953125]],
+        [[110.068359375, 438.28125], [104.71435546875, 432.802734375]],
+        [[99.3603515625, 427.32421875], [96.8701171875, 425.20751953125]],
+        [[94.3798828125, 423.0908203125], [87.65625, 417.1142578125]],
+        [[77.9443359375, 409.1455078125], [78.69140625, 406.6552734375]],
+        [[79.4384765625, 404.1650390625], [82.9248046875, 404.6630859375]],
+        [[112.3095703125, 410.888671875], [116.91650390625, 411.01318359375]],
+        [[121.5234375, 411.1376953125], [124.2626953125, 409.1455078125]],
+        [[127.2509765625, 406.904296875], [127.62451171875, 399.55810546875]],
+        [[127.998046875, 392.2119140625], [128.7451171875, 373.7841796875]],
+    ],
+}
 
 # ============================================================================
 # 測試與範例
@@ -516,27 +600,19 @@ def main():
     )
 
     parser.add_argument("--parse", "-p", type=str, help="解析 SVG path 字串")
-    parser.add_argument(
-        "--generate", "-g", action="store_true", help="互動式生成新筆劃"
-    )
-    parser.add_argument(
-        "--example", "-e", action="store_true", help="顯示托字第一筆劃範例"
-    )
+    parser.add_argument("--generate", "-g", action="store_true", help="互動式生成新筆劃")
+    parser.add_argument("--example", "-e", action="store_true", help="顯示托字第一筆劃範例")
     parser.add_argument(
         "--interactive",
         "-i",
         action="store_true",
         help="互動模式: 輸入 path data 進行分析",
     )
-    parser.add_argument(
-        "--output", "-o", type=str, default=None, help="輸出 SVG 檔案路徑"
-    )
-    parser.add_argument(
-        "--width", type=int, default=540, help="SVG width (default: 540)"
-    )
-    parser.add_argument(
-        "--height", type=int, default=540, help="SVG height (default: 540)"
-    )
+    parser.add_argument("--output", "-o", type=str, default=None, help="輸出 SVG 檔案路徑")
+    parser.add_argument("--width", type=int, default=540, help="SVG width (default: 540)")
+    parser.add_argument("--height", type=int, default=540, help="SVG height (default: 540)")
+    parser.add_argument("--to-dict", "-d", type=str, default=None, help="將 path 轉換為 dict 格式")
+    parser.add_argument("--description", type=str, default="", help="筆劃描述 (用於 --to-dict)")
 
     args = parser.parse_args()
 
@@ -555,9 +631,7 @@ def main():
             f"邊界: X[{analysis['bounds']['min_x']:.2f} - {analysis['bounds']['max_x']:.2f}], "
             f"Y[{analysis['bounds']['min_y']:.2f} - {analysis['bounds']['max_y']:.2f}]"
         )
-        print(
-            f"尺寸: {analysis['bounds']['width']:.2f} x {analysis['bounds']['height']:.2f}"
-        )
+        print(f"尺寸: {analysis['bounds']['width']:.2f} x {analysis['bounds']['height']:.2f}")
         print()
 
         print("指令詳細:")
@@ -581,6 +655,7 @@ def main():
         print("=" * 60)
 
         data = STROKE_TUO_FIRST
+        data = STROKE_TUO_SECOND
         print(f"描述: {data['description']}")
         print(f"起始點: {data['start']}")
         print(f"L 指令數: {len(data['line_tos'])}")
@@ -588,9 +663,7 @@ def main():
         print()
 
         # 生成 SVG path
-        path_d = generator.from_stroke_data(
-            start=data["start"], line_tos=data["line_tos"], curves=data["curves"]
-        )
+        path_d = generator.from_stroke_data(start=data["start"], line_tos=data["line_tos"], curves=data["curves"])
 
         print(f"生成的 SVG Path:")
         print(path_d)
@@ -633,6 +706,15 @@ def main():
 
             print()
             print(f"SVG Path: {analysis['svg_output']}")
+
+    elif args.to_dict:
+        result = path_parser.to_stroke_dict(args.to_dict, args.description)
+        import json
+
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        with open("data.json", "w") as file:
+            json.dump(result, file, indent=4, sort_keys=True)
+        print("已將結果輸出到 data.json")
 
     else:
         # 預設: 顯示說明
