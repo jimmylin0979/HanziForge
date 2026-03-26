@@ -1,104 +1,57 @@
 #!/usr/bin/env python3
 """FastAPI Stroke Editor Backend."""
 
-import sys
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
 from typing import Optional
 
 from services.stroke_service import StrokeService
 from services.transform_engine import transform_path
 from services.export_service import ExportService
-from extract_strokes import main as extract_main
+from extract_strokes import extract_character_strokes
+from models.stroke import (
+    ApiStrokeTransform as StrokeTransform,
+    StrokeUpdate,
+    StrokeResponse,
+    ApiProjectState as ProjectState,
+)
+from constants import CANVAS_SIZE, DEFAULT_OUTPUT_DIR
+from logging_config import setup_logging, get_logger
 
-# Constants
-CANVAS_SIZE = 540
-DEFAULT_OUTPUT_DIR = Path(__file__).parent / "output"
+setup_logging()
+logger = get_logger(__name__)
 
-# Initialize services
 stroke_service = StrokeService()
 export_service = ExportService()
 
-# Create FastAPI app
 app = FastAPI(title="Stroke Editor API")
 
 
-class StrokeInput(BaseModel):
-    character: str
-
-
-class StrokeTransform(BaseModel):
-    rotation: float = 0
-    translate_x: float = 0
-    translate_y: float = 0
-    mirror_h: bool = False
-    mirror_v: bool = False
-    scale_x: float = 1.0
-    scale_y: float = 1.0
-
-
-class StrokeUpdate(BaseModel):
-    index: int
-    transform: StrokeTransform
-
-
-class StrokeResponse(BaseModel):
-    index: int
-    path: str
-    color: str
-    rotation: float = 0
-    translate_x: float = 0
-    translate_y: float = 0
-    mirror_h: bool = False
-    mirror_v: bool = False
-    scale_x: float = 1.0
-    scale_y: float = 1.0
-
-
-class ProjectState(BaseModel):
-    character: str
-    strokes: list[StrokeResponse]
-    canvas_size: tuple[int, int] = (540, 540)
-
-
-# In-memory state
 project_state: Optional[ProjectState] = None
 
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    """Serve the main HTML page."""
     html_path = Path(__file__).parent / "static" / "index.html"
     return FileResponse(html_path)
 
 
 @app.get("/api/strokes/{character}")
 async def get_strokes(character: str):
-    """Get strokes for a character."""
     global project_state
 
     strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 
     if not strokes:
-        # Try downloading
+        logger.info(f"No local strokes found for '{character}', downloading...")
         stroke_service.download_stroke_order(character, DEFAULT_OUTPUT_DIR)
 
-        # Extract strokes from downloaded PNG files
-        original_argv = sys.argv
+        logger.info(f"Extracting strokes for '{character}'...")
         try:
-            sys.argv = [
-                "extract_strokes.py",
-                character,
-                "--output-dir",
-                str(DEFAULT_OUTPUT_DIR),
-            ]
-            extract_main()
+            extract_character_strokes(character, DEFAULT_OUTPUT_DIR)
         except Exception as ex:
-            print(ex)
-        finally:
-            sys.argv = original_argv
+            logger.error(f"Failed to extract strokes: {ex}")
 
         strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 

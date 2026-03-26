@@ -1,29 +1,26 @@
 #!/usr/bin/env python3
-"""
-統一 CLI 介面 - 整合下載、提取、隨機化三個腳本
-
-Usage:
-    main.py <character> download [--format png|svg|pdf] [output_dir]
-    main.py <character> extract [--output-dir dir]
-    main.py <character> randomize [--input dir] [--output dir] [-v N] [--rot-range N] [--scale-min N] [--scale-max N]
-    main.py <character> --full [--format png] [--variations N]
-"""
+"""Unified CLI interface - integrates download, extract, and randomize."""
 
 import argparse
 import sys
 from pathlib import Path
 
-# 匯入各模組
 from download_stroke_order import StrokeOrderDownloader, validate_character
-from extract_strokes import main as extract_main
-from randomize_strokes import main as randomize_main
+from extract_strokes import extract_character_strokes
+from randomize_strokes import randomize_character_strokes
+from constants import (
+    DEFAULT_OUTPUT_DIR,
+    DEFAULT_VARIATIONS_DIR,
+    DEFAULT_VARIATIONS,
+    DEFAULT_ROTATION_RANGE,
+    DEFAULT_SCALE_MIN,
+    DEFAULT_SCALE_MAX,
+)
+from logging_config import setup_logging, get_logger
 
-# 預設值
-DEFAULT_OUTPUT_DIR = Path("output")
-DEFAULT_VARIATIONS_DIR = Path("variations")
-DEFAULT_VARIATIONS = 10
+setup_logging()
+logger = get_logger(__name__)
 
-# Emoji 指示器
 EMOJI = {
     "start": "🚀",
     "download": "⬇️",
@@ -38,7 +35,6 @@ EMOJI = {
 
 
 def validate_character_cli(char: str) -> None:
-    """驗證 CLI 輸入的字元"""
     if not char:
         raise ValueError("請提供要處理的字元")
     if len(char) != 1:
@@ -46,21 +42,20 @@ def validate_character_cli(char: str) -> None:
     validate_character(char)
 
 
-def check_downloaded(char: str, output_dir: Path = DEFAULT_OUTPUT_DIR) -> bool:
-    """檢查是否已下載"""
+def check_downloaded(char: str, output_dir: Path) -> bool:
     png_dir = output_dir / char
+    if not png_dir.exists():
+        return False
     png_files = list(png_dir.glob("*.png"))
     return len(png_files) > 0
 
 
-def check_extracted(char: str, output_dir: Path = DEFAULT_OUTPUT_DIR) -> bool:
-    """檢查是否已提取筆劃"""
+def check_extracted(char: str, output_dir: Path) -> bool:
     svg_files = list(output_dir.glob(f"{char}_stroke_*.svg"))
     return len(svg_files) > 0
 
 
 def run_download(char: str, fmt: str, output_dir: Path) -> bool:
-    """執行下載"""
     print(f"\n{EMOJI['download']} 步驟 1/3: 下載筆順資源")
     print(f"   {EMOJI['arrow']} 字元: {char}")
     print(f"   {EMOJI['arrow']} 格式: {fmt}")
@@ -83,13 +78,12 @@ def run_download(char: str, fmt: str, output_dir: Path) -> bool:
             return False
 
     except Exception as e:
+        logger.exception(f"Download failed for character: {char}")
         print(f"\n{EMOJI['error']} 下載失敗: {e}")
         return False
 
 
 def run_extract(char: str, output_dir: Path, require_download: bool = True) -> bool:
-    """執行提取"""
-    # 前置檢查
     if require_download and not check_downloaded(char, output_dir):
         print(f"\n{EMOJI['error']} 找不到下載的檔案")
         print(f"   {EMOJI['arrow']} 請先執行: main.py {char} download")
@@ -100,25 +94,18 @@ def run_extract(char: str, output_dir: Path, require_download: bool = True) -> b
     print(f"   {EMOJI['arrow']} 輸出: {output_dir}")
     print()
 
-    # 動態修改 sys.argv 來呼叫 extract_strokes.main()
-    original_argv = sys.argv
     try:
-        sys.argv = [
-            "extract_strokes.py",
-            char,
-            "--output-dir",
-            str(output_dir),
-        ]
-        extract_main()
-        print(f"\n{EMOJI['success']} 提取完成!")
-        return check_extracted(char, output_dir)
-    except SystemExit:
-        return False
+        num_strokes = extract_character_strokes(char, output_dir)
+        if num_strokes > 0:
+            print(f"\n{EMOJI['success']} 提取完成!")
+            return True
+        else:
+            print(f"\n{EMOJI['error']} 提取失敗")
+            return False
     except Exception as e:
+        logger.exception(f"Extract failed for character: {char}")
         print(f"\n{EMOJI['error']} 提取失敗: {e}")
         return False
-    finally:
-        sys.argv = original_argv
 
 
 def run_randomize(
@@ -131,8 +118,6 @@ def run_randomize(
     scale_max: float,
     require_extract: bool = True,
 ) -> bool:
-    """執行隨機化"""
-    # 前置檢查
     if require_extract and not check_extracted(char, input_dir):
         print(f"\n{EMOJI['error']} 找不到提取的筆劃 SVG")
         print(f"   {EMOJI['arrow']} 請先執行: main.py {char} extract")
@@ -145,35 +130,26 @@ def run_randomize(
     print(f"   {EMOJI['arrow']} 變化數: {variations}")
     print()
 
-    # 動態修改 sys.argv 來呼叫 randomize_strokes.main()
-    original_argv = sys.argv
     try:
-        sys.argv = [
-            "randomize_strokes.py",
+        success = randomize_character_strokes(
             char,
-            "--input",
-            str(input_dir),
-            "--output",
-            str(output_dir),
-            "-v",
-            str(variations),
-            "--rot-range",
-            str(rot_range),
-            "--scale-min",
-            str(scale_min),
-            "--scale-max",
-            str(scale_max),
-        ]
-        randomize_main()
-        print(f"\n{EMOJI['success']} 隨機化完成!")
-        return True
-    except SystemExit:
-        return False
+            input_dir,
+            output_dir,
+            variations,
+            rot_range,
+            scale_min,
+            scale_max,
+        )
+        if success:
+            print(f"\n{EMOJI['success']} 隨機化完成!")
+            return True
+        else:
+            print(f"\n{EMOJI['error']} 隨機化失敗")
+            return False
     except Exception as e:
+        logger.exception(f"Randomize failed for character: {char}")
         print(f"\n{EMOJI['error']} 隨機化失敗: {e}")
         return False
-    finally:
-        sys.argv = original_argv
 
 
 def run_full_pipeline(
@@ -186,7 +162,6 @@ def run_full_pipeline(
     output_dir: Path = DEFAULT_OUTPUT_DIR,
     variations_dir: Path = DEFAULT_VARIATIONS_DIR,
 ) -> bool:
-    """執行完整流程"""
     print(f"\n{'=' * 50}")
     print(f"{EMOJI['start']} 執行完整流程")
     print(f"{'=' * 50}")
@@ -195,15 +170,12 @@ def run_full_pipeline(
     print(f"變化數: {variations}")
     print()
 
-    # 步驟 1: 下載
     if not run_download(char, fmt, output_dir):
         return False
 
-    # 步驟 2: 提取
     if not run_extract(char, output_dir, require_download=False):
         return False
 
-    # 步驟 3: 隨機化
     if not run_randomize(
         char,
         output_dir,
@@ -230,17 +202,6 @@ def main():
     parser = argparse.ArgumentParser(
         description="統一 CLI - 整合下載、提取、隨機化三個腳本",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-範例:
-  main.py 高 download                    # 下載筆順
-  main.py 高 extract                     # 提取筆劃
-  main.py 高 randomize -v 5              # 隨機化 (5 個變化)
-  main.py 高 --full                      # 執行完整流程
-
-前置需求:
-  extract  需要先執行 download
-  randomize 需要先執行 extract
-        """,
     )
 
     parser.add_argument(
@@ -249,14 +210,11 @@ def main():
         help="要處理的漢字 (單一字元)",
     )
 
-    # 子命令
     subparsers = parser.add_subparsers(dest="command", help="子命令")
 
-    # download 子命令
     download_parser = subparsers.add_parser(
         "download",
         help="下載筆順資源",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     download_parser.add_argument(
         "--format",
@@ -272,11 +230,9 @@ def main():
         help=f"輸出目錄 (預設: {DEFAULT_OUTPUT_DIR})",
     )
 
-    # extract 子命令
     extract_parser = subparsers.add_parser(
         "extract",
         help="提取筆劃 (需要先 download)",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     extract_parser.add_argument(
         "--output-dir",
@@ -284,17 +240,15 @@ def main():
         help=f"輸出目錄 (預設: {DEFAULT_OUTPUT_DIR})",
     )
 
-    # randomize 子命令
     randomize_parser = subparsers.add_parser(
         "randomize",
         help="隨機重組筆劃 (需要先 extract)",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     randomize_parser.add_argument(
         "--input",
         "-i",
         default=str(DEFAULT_OUTPUT_DIR),
-        help=f"筆劃 SVG 目錄 (預預設: {DEFAULT_OUTPUT_DIR})",
+        help=f"筆劃 SVG 目錄 (預設: {DEFAULT_OUTPUT_DIR})",
     )
     randomize_parser.add_argument(
         "--output",
@@ -313,27 +267,25 @@ def main():
         "--rot-range",
         "-r",
         type=float,
-        default=15,
-        help="旋轉範圍 (度) (預設: 15)",
+        default=DEFAULT_ROTATION_RANGE,
+        help=f"旋轉範圍 (度) (預設: {DEFAULT_ROTATION_RANGE})",
     )
     randomize_parser.add_argument(
         "--scale-min",
         type=float,
-        default=0.8,
-        help="最小縮放 (預設: 0.8)",
+        default=DEFAULT_SCALE_MIN,
+        help=f"最小縮放 (預設: {DEFAULT_SCALE_MIN})",
     )
     randomize_parser.add_argument(
         "--scale-max",
         type=float,
-        default=1.2,
-        help="最大縮放 (預設: 1.2)",
+        default=DEFAULT_SCALE_MAX,
+        help=f"最大縮放 (預設: {DEFAULT_SCALE_MAX})",
     )
 
-    # --full 選項
     full_parser = subparsers.add_parser(
         "full",
         help="執行完整流程 (下載 -> 提取 -> 隨機化)",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     full_parser.add_argument(
         "--format",
@@ -353,30 +305,28 @@ def main():
         "--rot-range",
         "-r",
         type=float,
-        default=15,
-        help="旋轉範圍 (度) (預設: 15)",
+        default=DEFAULT_ROTATION_RANGE,
+        help=f"旋轉範圍 (度) (預設: {DEFAULT_ROTATION_RANGE})",
     )
     full_parser.add_argument(
         "--scale-min",
         type=float,
-        default=0.8,
-        help="最小縮放 (預設: 0.8)",
+        default=DEFAULT_SCALE_MIN,
+        help=f"最小縮放 (預設: {DEFAULT_SCALE_MIN})",
     )
     full_parser.add_argument(
         "--scale-max",
         type=float,
-        default=1.2,
-        help="最大縮放 (預設: 1.2)",
+        default=DEFAULT_SCALE_MAX,
+        help=f"最大縮放 (預設: {DEFAULT_SCALE_MAX})",
     )
 
     args = parser.parse_args()
 
-    # 無參數時顯示幫助
     if len(sys.argv) == 1:
         parser.print_help()
         return
 
-    # 驗證字元
     if not args.character:
         parser.error("請提供要處理的字元")
 
@@ -387,12 +337,10 @@ def main():
 
     char = args.character
 
-    # 處理 --full 別名 (讓使用者可以用 --full 而非 full)
     if "--full" in sys.argv:
         sys.argv[sys.argv.index("--full")] = "full"
         args = parser.parse_args()
 
-    # 根據子命令執行
     command = args.command
 
     if command == "download":
@@ -423,7 +371,6 @@ def main():
         )
 
     else:
-        # 沒有子命令時顯示幫助
         parser.print_help()
         return
 

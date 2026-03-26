@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from typing import List
 
+from pydantic import BaseModel
+
 
 @dataclass
 class StrokeTransform:
@@ -132,15 +134,49 @@ class CharacterProject:
         self.strokes.append(stroke)
 
     def get_stroke(self, index: int) -> EditableStroke | None:
-        """Get a stroke by index.
-
-        Args:
-            index: Zero-based stroke index.
-
-        Returns:
-            EditableStroke if found, None otherwise.
-        """
         for stroke in self.strokes:
             if stroke.index == index:
                 return stroke
         return None
+
+
+class StrokeInput(BaseModel):
+    character: str
+
+
+class ApiStrokeTransform(BaseModel):
+    rotation: float = 0
+    translate_x: float = 0
+    translate_y: float = 0
+    mirror_h: bool = False
+    mirror_v: bool = False
+    scale_x: float = 1.0
+    scale_y: float = 1.0
+
+
+class StrokeUpdate(BaseModel):
+    index: int
+    transform: ApiStrokeTransform
+
+
+class StrokeResponse(BaseModel):
+    index: int
+    path: str
+    color: str
+    rotation: float = 0
+    translate_x: float = 0
+    translate_y: float = 0
+    mirror_h: bool = False
+    mirror_v: bool = False
+    scale_x: float = 1.0
+    scale_y: float = 1.0
+
+
+class ApiProjectState(BaseModel):
+    character: str
+    strokes: list[StrokeResponse]
+    canvas_size: tuple[int, int] = (540, 540)
+
+
+StrokeTransform = ApiStrokeTransform
+ProjectState = ApiProjectState

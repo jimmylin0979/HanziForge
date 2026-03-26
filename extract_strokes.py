@@ -1,35 +1,34 @@
 #!/usr/bin/env python3
-"""用图像比对方式提取笔画差异部分"""
+"""Extract strokes using image comparison."""
 
 import argparse
-import numpy as np
-import cv2
 from pathlib import Path
 
-COLORS = [
-    "#000000",
-    # "#FF7F00",
-    # "#FFFF00",
-    # "#00FF00",
-    # "#00FFFF",
-    # "#0000FF",
-    # "#8B00FF",
-    # "#FF00FF",
-    # "#FF69B4",
-    # "#00CED1",
-]
+import cv2
+import numpy as np
+
+from constants import COLORS, CANVAS_SIZE
+from logging_config import get_logger
+
+logger = get_logger(__name__)
 
 
 def find_diff(prev_img: np.ndarray, curr_img: np.ndarray) -> np.ndarray:
-    # 假設是 RGBA 圖片，使用 alpha 通道
     if len(prev_img.shape) == 3 and prev_img.shape[2] == 4:
         alpha_prev = prev_img[:, :, 3]
         alpha_curr = curr_img[:, :, 3]
     else:
-        alpha_prev = cv2.cvtColor(prev_img, cv2.COLOR_BGR2GRAY) if len(prev_img.shape) == 3 else prev_img
-        alpha_curr = cv2.cvtColor(curr_img, cv2.COLOR_BGR2GRAY) if len(curr_img.shape) == 3 else curr_img
+        alpha_prev = (
+            cv2.cvtColor(prev_img, cv2.COLOR_BGR2GRAY)
+            if len(prev_img.shape) == 3
+            else prev_img
+        )
+        alpha_curr = (
+            cv2.cvtColor(curr_img, cv2.COLOR_BGR2GRAY)
+            if len(curr_img.shape) == 3
+            else curr_img
+        )
 
-    # 二值化
     _, binary_prev = cv2.threshold(alpha_prev, 127, 255, cv2.THRESH_BINARY)
     _, binary_curr = cv2.threshold(alpha_curr, 127, 255, cv2.THRESH_BINARY)
 
@@ -41,7 +40,9 @@ def find_diff(prev_img: np.ndarray, curr_img: np.ndarray) -> np.ndarray:
 
 
 def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Path):
-    contours, _ = cv2.findContours(diff_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(
+        diff_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
     paths_data = []
     for contour in contours:
         if cv2.contourArea(contour) < 10:
@@ -59,7 +60,7 @@ def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Pa
     if not paths_data:
         return 0
 
-    svg_content = f"""<svg fill="{color_hex}" width="540" height="540" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 540">"""
+    svg_content = f'<svg fill="{color_hex}" width="{CANVAS_SIZE}" height="{CANVAS_SIZE}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CANVAS_SIZE} {CANVAS_SIZE}">'
     for path_d in paths_data:
         svg_content += f'<path d="{path_d}"/>\n'
     svg_content += "</svg>"
@@ -67,24 +68,20 @@ def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Pa
     return len(contours)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="用图像比对方式提取笔画差异部分")
-    parser.add_argument("character", help="要提取笔画的汉字")
-    parser.add_argument("--output-dir", default="output", help="输出目录 (默认: output)")
-    args = parser.parse_args()
-
-    char = args.character
-    output_dir = Path(args.output_dir)
-    png_dir = output_dir / char
+def extract_character_strokes(character: str, output_dir: Path) -> int:
+    png_dir = output_dir / character
     output_dir.mkdir(exist_ok=True)
 
-    # Auto-detect stroke count from PNG files
-    prefix = str(char.encode("utf-16-be").hex())
+    prefix = str(character.encode("utf-16-be").hex())
     png_files = sorted(png_dir.glob(f"{prefix}_*.png"))
+
     if not png_files:
+        logger.error(f"Cannot find {png_dir}/{prefix}_*.png")
         print(f"錯誤: 找不到 {png_dir}/{prefix}_*.png")
-        return
+        return 0
+
     num_strokes = len(png_files)
+    logger.info(f"Found {num_strokes} strokes for character: {character}")
     print(f"找到 {num_strokes} 笔画...")
     print("使用已轉換的 PNG 檔案 (RGBA)...")
 
@@ -92,34 +89,62 @@ def main():
     for i in range(1, num_strokes + 1):
         png_path = png_dir / f"{prefix}_{i:02d}.png"
         if png_path.exists():
-            # 用 IMREAD_UNCHANGED 讀取 RGBA
             img = cv2.imread(str(png_path), cv2.IMREAD_UNCHANGED)
+            if img is None:
+                logger.error(f"Failed to read image: {png_path}")
+                return 0
             pngs.append(img)
+            logger.debug(f"Loaded: {png_path.name} (shape={img.shape})")
             print(f"  找到: {png_path.name} (shape={img.shape})")
         else:
+            logger.error(f"Cannot find: {png_path}")
             print(f"  錯誤: 找不到 {png_path}")
-            return
+            return 0
 
     print("\n比對差異...")
     for i in range(num_strokes):
-        output_path = output_dir / f"{char}" / f"{char}_stroke_{i + 1:02d}.svg"
+        output_path = (
+            output_dir / f"{character}" / f"{character}_stroke_{i + 1:02d}.svg"
+        )
 
         if i == 0:
-            # 第一筆：取第一張圖的 alpha 通道
             alpha = pngs[0][:, :, 3] if len(pngs[0].shape) == 3 else pngs[0]
             _, binary = cv2.threshold(alpha, 127, 255, cv2.THRESH_BINARY)
             diff_mask = binary
         else:
             diff_mask = find_diff(pngs[i - 1], pngs[i])
 
-        num_contours = create_colored_stroke(diff_mask, COLORS[i % len(COLORS)], output_path)
+        num_contours = create_colored_stroke(
+            diff_mask, COLORS[i % len(COLORS)], output_path
+        )
         pixel_count = cv2.countNonZero(diff_mask)
-        print(f"  產生: {output_path.name} (筆劃{i + 1}, 像素差異: {pixel_count}, 輪廓數: {num_contours})")
+        logger.info(
+            f"Extracted stroke {i + 1}: {output_path.name} (pixels: {pixel_count}, contours: {num_contours})"
+        )
+        print(
+            f"  產生: {output_path.name} (筆劃{i + 1}, 像素差異: {pixel_count}, 輪廓數: {num_contours})"
+        )
 
         if pixel_count == 0:
+            logger.warning(f"Stroke {i + 1} has no difference region!")
             print(f"    ⚠️ 警告: 筆劃 {i + 1} 沒有差異區域!")
 
     print("\n完成！")
+    return num_strokes
+
+
+def main():
+    parser = argparse.ArgumentParser(description="用图像比对方式提取笔画差异部分")
+    parser.add_argument("character", help="要提取笔画的汉字")
+    parser.add_argument(
+        "--output-dir", default="output", help="输出目录 (默认: output)"
+    )
+    args = parser.parse_args()
+
+    char = args.character
+    output_dir = Path(args.output_dir)
+
+    extract_character_strokes(char, output_dir)
 
 
 if __name__ == "__main__":
