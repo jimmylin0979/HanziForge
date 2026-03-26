@@ -4,6 +4,7 @@
 import xml.etree.ElementTree as ET
 import os
 from pathlib import Path
+from typing import Callable, Optional
 
 from download_stroke_order import StrokeOrderDownloader
 from constants import COLORS
@@ -24,9 +25,25 @@ class StrokeService:
         """Initialize the stroke service."""
         pass
 
-    def download_stroke_order(self, character: str, output_dir: Path) -> bool:
+    def download_stroke_order(
+        self,
+        character: str,
+        output_dir: Path,
+        progress_callback: Optional[Callable[[dict], None]] = None,
+    ) -> bool:
+        """
+        Download stroke order resources for a character.
+
+        Args:
+            character: The Chinese character to download strokes for.
+            output_dir: Directory to save downloaded files.
+            progress_callback: Optional callback for progress updates.
+
+        Returns:
+            True if download succeeded, False otherwise.
+        """
         output_dir = Path(output_dir)
-        downloader = StrokeOrderDownloader(output_dir)
+        downloader = StrokeOrderDownloader(output_dir, progress_callback)
 
         logger.info(f"Downloading stroke order for character: {character}")
         success = downloader.download_stroke_card(character, "png")

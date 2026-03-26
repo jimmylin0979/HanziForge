@@ -5,6 +5,7 @@ import argparse
 import os
 import shutil
 from pathlib import Path
+from typing import Callable, Optional
 from urllib.parse import quote
 
 import requests
@@ -28,9 +29,29 @@ class ValidationError(Exception):
 
 
 class StrokeOrderDownloader:
-    def __init__(self, output_dir: Path):
+    """
+    教育部筆順學習網資源下載器
+
+    負責處理所有與筆順資源下載相關的邏輯，
+    將網路請求與主程式分離，提高可維護性。
+    """
+
+    def __init__(
+        self,
+        output_dir: Path,
+        progress_callback: Optional[Callable[[dict], None]] = None,
+    ):
+        """
+        初始化下載器
+
+        Args:
+            output_dir: 檔案輸出的目標目錄
+            progress_callback: Optional callback for progress updates.
+                Receives dict with: event, stage, step, total_steps, percent, message
+        """
         self.output_dir = output_dir
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.progress_callback = progress_callback
 
     def _download_file(self, url: str, filepath: str | Path) -> bool:
         filepath = Path(filepath)
@@ -55,20 +76,71 @@ class StrokeOrderDownloader:
             return False
 
     def download_stroke_card(self, char: str, fmt: str = "png") -> bool:
+        """
+        下載筆順字卡
+
+        Args:
+            char: 要下載的字元
+            fmt: 輸出格式 (png, svg, pdf)
+
+        Returns:
+            是否下載成功
+        """
+        if self.progress_callback:
+            self.progress_callback(
+                {
+                    "event": "progress",
+                    "stage": "download",
+                    "step": 1,
+                    "total_steps": 2,
+                    "percent": 0.0,
+                    "message": "開始下載筆順字卡...",
+                }
+            )
+
         url = f"{BASE_URL}/stroke_card.jsp?WORD={quote(char)}&TYPE={fmt}"
         filepath = f"{char}_stroke_card.{fmt}.zip"
         print(f"下載筆順字卡 ({fmt}): {url}")
         res = self._download_file(url, Path(self.output_dir) / filepath)
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
-            unzip_result = os.system(
-                f"unzip -o -d {os.path.join(self.output_dir, char)} {os.path.join(self.output_dir, filepath)}"
-            )
-            if unzip_result != 0:
-                logger.warning(f"Unzip may have failed with code: {unzip_result}")
+            os.system(f"unzip -o -d {os.path.join(self.output_dir, char)} {os.path.join(self.output_dir, filepath)}")
+
+            if self.progress_callback:
+                self.progress_callback(
+                    {
+                        "event": "progress",
+                        "stage": "download",
+                        "step": 1,
+                        "total_steps": 2,
+                        "percent": 50.0,
+                        "message": "筆順字卡下載完成",
+                    }
+                )
         return res
 
     def download_char_image(self, char: str) -> bool:
+        """
+        下載字符圖片
+
+        Args:
+            char: 要下載的字元
+
+        Returns:
+            是否下載成功
+        """
+        if self.progress_callback:
+            self.progress_callback(
+                {
+                    "event": "progress",
+                    "stage": "download",
+                    "step": 2,
+                    "total_steps": 2,
+                    "percent": 50.0,
+                    "message": "開始下載字符圖片...",
+                }
+            )
+
         unicode_hex = format(ord(char), "X")
         url = f"{BASE_URL}/words/{unicode_hex}.png"
         filepath = f"{char}_image.png"
@@ -77,10 +149,22 @@ class StrokeOrderDownloader:
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
             source_path = os.path.join(self.output_dir, filepath)
-            destination_path = os.path.join(self.output_dir, char)
+            destination_path = os.path.join(self.output_dir, char)  # Must include the filename
             if os.path.exists(os.path.join(destination_path, filepath)):
                 os.remove(os.path.join(destination_path, filepath))
             shutil.move(source_path, destination_path)
+
+            if self.progress_callback:
+                self.progress_callback(
+                    {
+                        "event": "progress",
+                        "stage": "download",
+                        "step": 2,
+                        "total_steps": 2,
+                        "percent": 100.0,
+                        "message": "字符圖片下載完成",
+                    }
+                )
         return res
 
 

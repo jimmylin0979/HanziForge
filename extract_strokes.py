@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+from typing import Callable, Optional
 
 import cv2
 import numpy as np
@@ -18,16 +19,8 @@ def find_diff(prev_img: np.ndarray, curr_img: np.ndarray) -> np.ndarray:
         alpha_prev = prev_img[:, :, 3]
         alpha_curr = curr_img[:, :, 3]
     else:
-        alpha_prev = (
-            cv2.cvtColor(prev_img, cv2.COLOR_BGR2GRAY)
-            if len(prev_img.shape) == 3
-            else prev_img
-        )
-        alpha_curr = (
-            cv2.cvtColor(curr_img, cv2.COLOR_BGR2GRAY)
-            if len(curr_img.shape) == 3
-            else curr_img
-        )
+        alpha_prev = cv2.cvtColor(prev_img, cv2.COLOR_BGR2GRAY) if len(prev_img.shape) == 3 else prev_img
+        alpha_curr = cv2.cvtColor(curr_img, cv2.COLOR_BGR2GRAY) if len(curr_img.shape) == 3 else curr_img
 
     _, binary_prev = cv2.threshold(alpha_prev, 127, 255, cv2.THRESH_BINARY)
     _, binary_curr = cv2.threshold(alpha_curr, 127, 255, cv2.THRESH_BINARY)
@@ -40,9 +33,7 @@ def find_diff(prev_img: np.ndarray, curr_img: np.ndarray) -> np.ndarray:
 
 
 def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Path):
-    contours, _ = cv2.findContours(
-        diff_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-    )
+    contours, _ = cv2.findContours(diff_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     paths_data = []
     for contour in contours:
         if cv2.contourArea(contour) < 10:
@@ -68,18 +59,34 @@ def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Pa
     return len(contours)
 
 
-def extract_character_strokes(character: str, output_dir: Path) -> int:
-    png_dir = output_dir / character
+def extract_character_strokes(
+    character: str,
+    output_dir: Path,
+    progress_callback: Optional[Callable[[dict], None]] = None,
+) -> bool:
+    """
+    Extract strokes from PNG files using image differencing.
+
+    Args:
+        character: The Chinese character to extract strokes for.
+        output_dir: Directory containing PNG files and where SVG output will be saved.
+        progress_callback: Optional callback function for progress updates.
+            Receives dict with: event, stage, step, total_steps, percent, message
+
+    Returns:
+        True if extraction succeeded, False otherwise.
+    """
+    char = character
+    png_dir = output_dir / char
     output_dir.mkdir(exist_ok=True)
 
-    prefix = str(character.encode("utf-16-be").hex())
+    prefix = str(char.encode("utf-16-be").hex())
     png_files = sorted(png_dir.glob(f"{prefix}_*.png"))
 
     if not png_files:
         logger.error(f"Cannot find {png_dir}/{prefix}_*.png")
         print(f"錯誤: 找不到 {png_dir}/{prefix}_*.png")
-        return 0
-
+        return False
     num_strokes = len(png_files)
     logger.info(f"Found {num_strokes} strokes for character: {character}")
     print(f"找到 {num_strokes} 笔画...")
@@ -99,13 +106,11 @@ def extract_character_strokes(character: str, output_dir: Path) -> int:
         else:
             logger.error(f"Cannot find: {png_path}")
             print(f"  錯誤: 找不到 {png_path}")
-            return 0
+            return False
 
     print("\n比對差異...")
     for i in range(num_strokes):
-        output_path = (
-            output_dir / f"{character}" / f"{character}_stroke_{i + 1:02d}.svg"
-        )
+        output_path = output_dir / f"{character}" / f"{character}_stroke_{i + 1:02d}.svg"
 
         if i == 0:
             alpha = pngs[0][:, :, 3] if len(pngs[0].shape) == 3 else pngs[0]
@@ -114,37 +119,38 @@ def extract_character_strokes(character: str, output_dir: Path) -> int:
         else:
             diff_mask = find_diff(pngs[i - 1], pngs[i])
 
-        num_contours = create_colored_stroke(
-            diff_mask, COLORS[i % len(COLORS)], output_path
-        )
+        num_contours = create_colored_stroke(diff_mask, COLORS[i % len(COLORS)], output_path)
         pixel_count = cv2.countNonZero(diff_mask)
-        logger.info(
-            f"Extracted stroke {i + 1}: {output_path.name} (pixels: {pixel_count}, contours: {num_contours})"
-        )
-        print(
-            f"  產生: {output_path.name} (筆劃{i + 1}, 像素差異: {pixel_count}, 輪廓數: {num_contours})"
-        )
+        logger.info(f"Extracted stroke {i + 1}: {output_path.name} (pixels: {pixel_count}, contours: {num_contours})")
+        print(f"  產生: {output_path.name} (筆劃{i + 1}, 像素差異: {pixel_count}, 輪廓數: {num_contours})")
 
         if pixel_count == 0:
             logger.warning(f"Stroke {i + 1} has no difference region!")
             print(f"    ⚠️ 警告: 筆劃 {i + 1} 沒有差異區域!")
 
+        if progress_callback:
+            progress_callback(
+                {
+                    "event": "progress",
+                    "stage": "extract",
+                    "step": i + 1,
+                    "total_steps": num_strokes,
+                    "percent": ((i + 1) / num_strokes) * 100.0,
+                    "message": f"筆劃 {i + 1}/{num_strokes}",
+                }
+            )
+
     print("\n完成！")
-    return num_strokes
+    return True
 
 
 def main():
     parser = argparse.ArgumentParser(description="用图像比对方式提取笔画差异部分")
     parser.add_argument("character", help="要提取笔画的汉字")
-    parser.add_argument(
-        "--output-dir", default="output", help="输出目录 (默认: output)"
-    )
+    parser.add_argument("--output-dir", default="output", help="输出目录 (默认: output)")
     args = parser.parse_args()
 
-    char = args.character
-    output_dir = Path(args.output_dir)
-
-    extract_character_strokes(char, output_dir)
+    extract_character_strokes(args.character, Path(args.output_dir))
 
 
 if __name__ == "__main__":
