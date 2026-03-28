@@ -208,27 +208,29 @@ def transform_path(
     current_x = 0.0
     current_y = 0.0
 
-    pattern = r"([MLZmlz])\s*([\d\s.-]*)"
+    # Match M, L, Q, C, Z commands with their coordinates
+    # Q: quadratic bezier (x1 y1 x2 y2) - control point + endpoint
+    # C: cubic bezier (x1 y1 x2 y2 x3 y3) - two control points + endpoint
+    pattern = r"([MLQCmlqc])\s*([\d\s.-]+)"
     matches = re.findall(pattern, path_d)
 
     for cmd, coords_str in matches:
-        if cmd in "Zz":
+        cmd_upper = cmd.upper()
+
+        if cmd_upper == "Z":
             result_parts.append("Z")
             continue
 
         nums = coords_str.split()
-        for i in range(0, len(nums), 2):
-            if i + 1 < len(nums):
-                x = float(nums[i])
-                y = float(nums[i + 1])
 
-                if cmd == "m":
+        if cmd_upper == "M":
+            # Moveto: single point
+            if len(nums) >= 2:
+                x = float(nums[0])
+                y = float(nums[1])
+                if cmd.islower():
                     x += current_x
                     y += current_y
-                elif cmd == "l":
-                    x += current_x
-                    y += current_y
-
                 new_x, new_y = _transform_point(
                     x,
                     y,
@@ -241,10 +243,129 @@ def transform_path(
                     scale_x,
                     scale_y,
                 )
-
-                cmd_str = "M" if cmd in "Mm" else "L"
-                result_parts.append(f"{cmd_str} {new_x:.2f} {new_y:.2f}")
+                result_parts.append(f"M {new_x:.2f} {new_y:.2f}")
                 current_x, current_y = new_x, new_y
+
+        elif cmd_upper == "L":
+            # Lineto: single point
+            if len(nums) >= 2:
+                x = float(nums[0])
+                y = float(nums[1])
+                if cmd.islower():
+                    x += current_x
+                    y += current_y
+                new_x, new_y = _transform_point(
+                    x,
+                    y,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale_x,
+                    scale_y,
+                )
+                result_parts.append(f"L {new_x:.2f} {new_y:.2f}")
+                current_x, current_y = new_x, new_y
+
+        elif cmd_upper == "Q":
+            # Quadratic bezier: control point + endpoint
+            if len(nums) >= 4:
+                x1 = float(nums[0])
+                y1 = float(nums[1])
+                x2 = float(nums[2])
+                y2 = float(nums[3])
+                if cmd.islower():
+                    x1 += current_x
+                    y1 += current_y
+                    x2 += current_x
+                    y2 += current_y
+                new_x1, new_y1 = _transform_point(
+                    x1,
+                    y1,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale_x,
+                    scale_y,
+                )
+                new_x2, new_y2 = _transform_point(
+                    x2,
+                    y2,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale_x,
+                    scale_y,
+                )
+                result_parts.append(
+                    f"Q {new_x1:.2f} {new_y1:.2f} {new_x2:.2f} {new_y2:.2f}"
+                )
+                current_x, current_y = new_x2, new_y2
+
+        elif cmd_upper == "C":
+            # Cubic bezier: two control points + endpoint
+            if len(nums) >= 6:
+                x1 = float(nums[0])
+                y1 = float(nums[1])
+                x2 = float(nums[2])
+                y2 = float(nums[3])
+                x3 = float(nums[4])
+                y3 = float(nums[5])
+                if cmd.islower():
+                    x1 += current_x
+                    y1 += current_y
+                    x2 += current_x
+                    y2 += current_y
+                    x3 += current_x
+                    y3 += current_y
+                new_x1, new_y1 = _transform_point(
+                    x1,
+                    y1,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale_x,
+                    scale_y,
+                )
+                new_x2, new_y2 = _transform_point(
+                    x2,
+                    y2,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale_x,
+                    scale_y,
+                )
+                new_x3, new_y3 = _transform_point(
+                    x3,
+                    y3,
+                    center,
+                    rotation,
+                    translate_x,
+                    translate_y,
+                    mirror_h,
+                    mirror_v,
+                    scale_x,
+                    scale_y,
+                )
+                result_parts.append(
+                    f"C {new_x1:.2f} {new_y1:.2f} {new_x2:.2f} {new_y2:.2f} {new_x3:.2f} {new_y3:.2f}"
+                )
+                current_x, current_y = new_x3, new_y3
 
     return " ".join(result_parts)
 

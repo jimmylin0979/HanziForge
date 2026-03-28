@@ -70,22 +70,32 @@ class StrokeXmlParser:
         # Parse XML
         root = ET.fromstring(xml_string)
 
-        # Get viewBox dimensions, auto-detect if not available
-        viewbox_width = root.get("x")
-        viewbox_height = root.get("y")
+        # Get viewBox dimensions from XML
+        declared_viewbox_width = root.get("x")
+        declared_viewbox_height = root.get("y")
 
-        if viewbox_width is None or viewbox_height is None:
-            # Auto-detect actual coordinate range
-            max_coord = self._detect_max_coordinate(xml_string)
-            viewbox_width = max_coord
-            viewbox_height = max_coord
+        # Always detect actual coordinate range - the declared viewBox may not match
+        # actual data (e.g., Ministry of Education declares 1024x1024 but coordinates
+        # can go up to 1723x1882)
+        actual_min, actual_max = self._detect_coordinate_range(xml_string)
 
-        viewbox_width = int(viewbox_width)
-        viewbox_height = int(viewbox_height)
+        if declared_viewbox_width is None or declared_viewbox_height is None:
+            # Fallback: use detected range as viewBox
+            viewbox_width = actual_max
+            viewbox_height = actual_max
+        else:
+            # Use the larger of declared viewBox or actual coordinate range
+            # to ensure all strokes fit within the target viewBox
+            declared_width = int(declared_viewbox_width)
+            declared_height = int(declared_viewbox_height)
+            viewbox_width = max(declared_width, actual_max)
+            viewbox_height = max(declared_height, actual_max)
 
-        # Calculate scale ratio
-        self._scale_x = TARGET_VIEWBOX_SIZE / viewbox_width
-        self._scale_y = TARGET_VIEWBOX_SIZE / viewbox_height
+        # Calculate scale ratio to fit within target viewBox with 2% margin
+        margin = 0.02
+        target_with_margin = TARGET_VIEWBOX_SIZE * (1 - margin)
+        self._scale_x = target_with_margin / viewbox_width
+        self._scale_y = target_with_margin / viewbox_height
 
         # Parse each stroke
         strokes = []
@@ -100,8 +110,8 @@ class StrokeXmlParser:
                     StrokeData(
                         index=i,
                         path_d=path_d,
-                        original_width=viewbox_width,
-                        original_height=viewbox_height,
+                        original_width=int(viewbox_width),
+                        original_height=int(viewbox_height),
                     )
                 )
 
@@ -122,12 +132,14 @@ class StrokeXmlParser:
         xml_string = re.sub(r"<!--.*?-->", "", xml_string, flags=re.DOTALL)
         return xml_string
 
-    def _detect_max_coordinate(self, xml_string: str) -> int:
-        numbers = re.findall(r"[\d.]+", xml_string)
+    def _detect_coordinate_range(self, xml_string: str) -> tuple[float, float]:
+        # Find all coordinate values (x and y attributes)
+        numbers = re.findall(r'(?:x|y)="([0-9.]+)"', xml_string)
         if numbers:
-            max_val = max(float(n) for n in numbers if float(n) > 0)
-            return int(max_val * 1.05)
-        return SOURCE_VIEWBOX_SIZE
+            coords = [float(n) for n in numbers if float(n) > 0]
+            if coords:
+                return (min(coords), max(coords))
+        return (0.0, SOURCE_VIEWBOX_SIZE)
 
     def _parse_outline(self, outline_elem: ET.Element) -> str | None:
         """

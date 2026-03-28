@@ -2,6 +2,7 @@
 """Stroke service for downloading and parsing stroke order data."""
 
 import os
+import re
 import xml.etree.ElementTree as ET
 from typing import Callable, Optional
 
@@ -10,6 +11,22 @@ from constants import COLORS
 from logging_config import get_logger
 
 logger = get_logger(__name__)
+
+
+# Scale factor: SVG exporter uses 1024, but API canvas uses 540
+SOURCE_CANVAS_SIZE = 1024
+TARGET_CANVAS_SIZE = 540
+
+
+def _scale_path_coordinates(path_data: str) -> str:
+    """Scale path coordinates from 1024 to 540."""
+    scale = TARGET_CANVAS_SIZE / SOURCE_CANVAS_SIZE
+
+    def replace_number(match):
+        num = float(match.group())
+        return str(round(num * scale, 2))
+
+    return re.sub(r"-?\d+\.?\d*", replace_number, path_data)
 
 
 class StrokeService:
@@ -49,21 +66,23 @@ class StrokeService:
         return success
 
     def load_local_strokes(self, character: str, output_dir: str) -> list[dict]:
-        stroke_dir = os.path.join(output_dir, character)
-        svg_files = sorted(
-            f
-            for f in os.listdir(stroke_dir)
-            if f.startswith(f"{character}_stroke_") and f.endswith(".svg")
-        )
+        try:
+            stroke_dir = os.path.join(output_dir, character)
+            svg_files = sorted(
+                f for f in os.listdir(stroke_dir) if f.startswith(f"{character}_stroke_") and f.endswith(".svg")
+            )
 
-        logger.debug(f"Loading {len(svg_files)} strokes for character: {character}")
+            logger.debug(f"Loading {len(svg_files)} strokes for character: {character}")
 
-        strokes = []
-        for svg_file in svg_files:
-            svg_path = os.path.join(stroke_dir, svg_file)
-            stroke_data = self._parse_svg_file(svg_path)
-            if stroke_data:
-                strokes.append(stroke_data)
+            strokes = []
+            for svg_file in svg_files:
+                svg_path = os.path.join(stroke_dir, svg_file)
+                stroke_data = self._parse_svg_file(svg_path)
+                if stroke_data:
+                    strokes.append(stroke_data)
+        except Exception as e:
+            logger.warning(f"Failed to load local strokes for {character}: {e}")
+            strokes = []
 
         return strokes
 
@@ -106,6 +125,7 @@ class StrokeService:
             if paths:
                 path_elem = paths[0]
                 path_data = path_elem.get("d", "")
+                path_data = _scale_path_coordinates(path_data)
                 fill_color = path_elem.get("fill", fill_color)
 
             return {

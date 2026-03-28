@@ -1225,71 +1225,136 @@
             };
         }
         
-        // Transform path with current transforms
+        // Transform path with current transforms - preserves Q and C curve commands
         function transformPath(stroke) {
             const center = { x: 270, y: 270 };
             
-            // Parse path to get points
-            const points = parsePath(stroke.path);
-            if (points.length === 0) {
-                console.warn('No points parsed for stroke', stroke.index);
-                return stroke.path; // Fallback to original path
-            }
-            
             const scaleX = stroke.scale_x || 1.0;
             const scaleY = stroke.scale_y || 1.0;
+            const hasRotation = stroke.rotation !== 0;
+            const hasMirror = stroke.mirror_h || stroke.mirror_v;
+            const hasTranslate = stroke.translate_x !== 0 || stroke.translate_y !== 0;
+            const hasScale = scaleX !== 1.0 || scaleY !== 1.0;
             
-            // Apply transforms
-            const transformed = points.map(p => {
-                let px = p.x;
-                let py = p.y;
-                
-                // Translate relative to center
-                px -= center.x;
-                py -= center.y;
-                
-                // Scale X and Y independently
-                if (scaleX !== 1.0 || scaleY !== 1.0) {
-                    px *= scaleX;
-                    py *= scaleY;
-                }
-                
-                // Mirror
-                if (stroke.mirror_h) px = -px;
-                if (stroke.mirror_v) py = -py;
-                
-                // Rotate
-                if (stroke.rotation !== 0) {
-                    const rad = stroke.rotation * Math.PI / 180;
-                    const cos = Math.cos(rad);
-                    const sin = Math.sin(rad);
-                    const newPx = px * cos - py * sin;
-                    const newPy = px * sin + py * cos;
-                    px = newPx;
-                    py = newPy;
-                }
-                
-                // Translate back and add offset
-                return {
-                    x: px + center.x + stroke.translate_x,
-                    y: py + center.y + stroke.translate_y
+            // If no transformation needed, return original path
+            if (!hasRotation && !hasMirror && !hasTranslate && !hasScale) {
+                return stroke.path;
+            }
+            
+            // Parse path with full command structure
+            const segments = parsePathFull(stroke.path);
+            if (segments.length === 0) {
+                return stroke.path;
+            }
+            
+            // Transform each segment
+            const transformed = segments.map(seg => {
+                const transformPoint = (x, y) => {
+                    let px = x, py = y;
+                    
+                    px -= center.x;
+                    py -= center.y;
+                    
+                    if (scaleX !== 1.0 || scaleY !== 1.0) {
+                        px *= scaleX;
+                        py *= scaleY;
+                    }
+                    
+                    if (stroke.mirror_h) px = -px;
+                    if (stroke.mirror_v) py = -py;
+                    
+                    if (hasRotation) {
+                        const rad = stroke.rotation * Math.PI / 180;
+                        const cos = Math.cos(rad);
+                        const sin = Math.sin(rad);
+                        const newPx = px * cos - py * sin;
+                        const newPy = px * sin + py * cos;
+                        px = newPx;
+                        py = newPy;
+                    }
+                    
+                    return {
+                        x: px + center.x + stroke.translate_x,
+                        y: py + center.y + stroke.translate_y
+                    };
                 };
+                
+                if (seg.type === 'M') {
+                    const p = transformPoint(seg.x, seg.y);
+                    return { type: 'M', x: p.x, y: p.y };
+                } else if (seg.type === 'L') {
+                    const p = transformPoint(seg.x, seg.y);
+                    return { type: 'L', x: p.x, y: p.y };
+                } else if (seg.type === 'Q') {
+                    const p1 = transformPoint(seg.x1, seg.y1);
+                    const p2 = transformPoint(seg.x2, seg.y2);
+                    return { type: 'Q', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+                } else if (seg.type === 'C') {
+                    const p1 = transformPoint(seg.x1, seg.y1);
+                    const p2 = transformPoint(seg.x2, seg.y2);
+                    const p3 = transformPoint(seg.x3, seg.y3);
+                    return { type: 'C', x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, x3: p3.x, y3: p3.y };
+                } else if (seg.type === 'Z') {
+                    return { type: 'Z' };
+                }
+                return seg;
             });
             
-            // Generate path string
-            if (transformed.length === 0) return stroke.path;
-            
-            let d = `M ${transformed[0].x.toFixed(2)} ${transformed[0].y.toFixed(2)}`;
-            for (let i = 1; i < transformed.length; i++) {
-                d += ` L ${transformed[i].x.toFixed(2)} ${transformed[i].y.toFixed(2)}`;
+            // Generate path string preserving curve commands
+            let d = '';
+            for (const seg of transformed) {
+                if (seg.type === 'M') {
+                    d += `M ${seg.x.toFixed(2)} ${seg.y.toFixed(2)} `;
+                } else if (seg.type === 'L') {
+                    d += `L ${seg.x.toFixed(2)} ${seg.y.toFixed(2)} `;
+                } else if (seg.type === 'Q') {
+                    d += `Q ${seg.x1.toFixed(2)} ${seg.y1.toFixed(2)} ${seg.x2.toFixed(2)} ${seg.y2.toFixed(2)} `;
+                } else if (seg.type === 'C') {
+                    d += `C ${seg.x1.toFixed(2)} ${seg.y1.toFixed(2)} ${seg.x2.toFixed(2)} ${seg.y2.toFixed(2)} ${seg.x3.toFixed(2)} ${seg.y3.toFixed(2)} `;
+                } else if (seg.type === 'Z') {
+                    d += 'Z ';
+                }
             }
-            d += ' Z';
             
-            return d;
+            return d.trim();
+        }
+        
+        // Parse SVG path to segments with full command info
+        function parsePathFull(pathD) {
+            if (!pathD || typeof pathD !== 'string') return [];
+            
+            const segments = [];
+            const regex = /([MLQC])\s*([\d.-]+)\s+([\d.-]+)(?:\s+([\d.-]+)\s+([\d.-]+))?(?:\s+([\d.-]+)\s+([\d.-]+))?/gi;
+            let match;
+            
+            while ((match = regex.exec(pathD)) !== null) {
+                const cmd = match[1].toUpperCase();
+                
+                if (cmd === 'M') {
+                    segments.push({ type: 'M', x: parseFloat(match[2]), y: parseFloat(match[3]) });
+                } else if (cmd === 'L') {
+                    segments.push({ type: 'L', x: parseFloat(match[2]), y: parseFloat(match[3]) });
+                } else if (cmd === 'Q') {
+                    segments.push({ 
+                        type: 'Q', 
+                        x1: parseFloat(match[2]), y1: parseFloat(match[3]),
+                        x2: parseFloat(match[4]), y2: parseFloat(match[5])
+                    });
+                } else if (cmd === 'C') {
+                    segments.push({ 
+                        type: 'C', 
+                        x1: parseFloat(match[2]), y1: parseFloat(match[3]),
+                        x2: parseFloat(match[4]), y2: parseFloat(match[5]),
+                        x3: parseFloat(match[6]), y3: parseFloat(match[7])
+                    });
+                }
+            }
+            
+            return segments;
         }
         
         // Parse SVG path to points
-        // Parse SVG path to points - handles M, L, C, Q, Z commands
+        // Handles M, L, Q, C, Z commands - extracts endpoints for all curve types
         function parsePath(pathD) {
             if (!pathD || typeof pathD !== 'string') {
                 console.log('parsePath: invalid input', pathD);
@@ -1297,22 +1362,53 @@
             }
             
             const points = [];
-            // Match any path command followed by coordinates
-            // M/L = moveto/lineto, C = cubic bezier, Q = quadratic bezier
-            const regex = /([MLCQ])\s*([\d.-]+)\s+([\d.-]+)/gi;
+            // Match path commands and all their coordinate pairs
+            // M = moveto (x y)
+            // L = lineto (x y)
+            // Q = quadratic bezier (x1 y1 x2 y2) - endpoint is (x2, y2)
+            // C = cubic bezier (x1 y1 x2 y2 x3 y3) - endpoint is (x3, y3)
+            const regex = /([MLQC])\s*([\d.-]+)\s+([\d.-]+)(?:\s+([\d.-]+)\s+([\d.-]+))?(?:\s+([\d.-]+)\s+([\d.-]+))?/gi;
             let match;
+            let currentX = 0, currentY = 0;
             let iterations = 0;
-            const maxIterations = 1000; // Safety limit
+            const maxIterations = 1000;
             
             while ((match = regex.exec(pathD)) !== null && iterations < maxIterations) {
                 iterations++;
                 const cmd = match[1].toUpperCase();
-                const x = parseFloat(match[2]);
-                const y = parseFloat(match[3]);
                 
-                // Only add endpoints of lines, skip control points for curves
-                if (cmd === 'M' || cmd === 'L') {
+                if (cmd === 'M') {
+                    const x = parseFloat(match[2]);
+                    const y = parseFloat(match[3]);
                     points.push({ x, y });
+                    currentX = x;
+                    currentY = y;
+                } else if (cmd === 'L') {
+                    const x = parseFloat(match[2]);
+                    const y = parseFloat(match[3]);
+                    points.push({ x, y });
+                    currentX = x;
+                    currentY = y;
+                } else if (cmd === 'Q') {
+                    // Q: control point (x1, y1), endpoint (x2, y2)
+                    // Skip control point, add endpoint
+                    const x2 = parseFloat(match[4]);
+                    const y2 = parseFloat(match[5]);
+                    if (!isNaN(x2) && !isNaN(y2)) {
+                        points.push({ x: x2, y: y2 });
+                        currentX = x2;
+                        currentY = y2;
+                    }
+                } else if (cmd === 'C') {
+                    // C: control point 1, control point 2, endpoint
+                    // Skip control points, add endpoint
+                    const x3 = parseFloat(match[6]);
+                    const y3 = parseFloat(match[7]);
+                    if (!isNaN(x3) && !isNaN(y3)) {
+                        points.push({ x: x3, y: y3 });
+                        currentX = x3;
+                        currentY = y3;
+                    }
                 }
             }
             

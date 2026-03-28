@@ -12,6 +12,9 @@ from typing import Optional
 from services.stroke_service import StrokeService
 from services.transform_engine import transform_path
 from services.export_service import ExportService
+from services.svg_fetcher import fetch_stroke_xml, FetchError, ParseError
+from services.svg_parser import parse_stroke_xml
+from services.svg_exporter import export_stroke_svgs
 from extract_strokes import extract_character_strokes
 from models.stroke import (
     ApiStrokeTransform as StrokeTransform,
@@ -268,15 +271,65 @@ async def get_strokes(character: str):
         )
 
         try:
-            await asyncio.to_thread(
-                extract_character_strokes,
+            await progress_manager.emit(
                 character,
-                DEFAULT_OUTPUT_DIR,
-                progress_callback=progress_callback,
+                {
+                    "event": "progress",
+                    "stage": "extract",
+                    "step": 0,
+                    "total_steps": 2,
+                    "percent": 50.0,
+                    "message": "從 API 獲取筆劃資料...",
+                },
             )
-        except Exception as ex:
-            await progress_manager.error(character, f"Extraction failed: {ex}")
-            logger.error(f"Extraction failed for character {character}: {ex}")
+            xml_data = fetch_stroke_xml(character)
+            await progress_manager.emit(
+                character,
+                {
+                    "event": "progress",
+                    "stage": "extract",
+                    "step": 1,
+                    "total_steps": 2,
+                    "percent": 75.0,
+                    "message": "解析筆劃資料...",
+                },
+            )
+            strokes = parse_stroke_xml(xml_data)
+            await progress_manager.emit(
+                character,
+                {
+                    "event": "progress",
+                    "stage": "extract",
+                    "step": 2,
+                    "total_steps": 2,
+                    "percent": 90.0,
+                    "message": "匯出 SVG 檔案...",
+                },
+            )
+            export_stroke_svgs(strokes, character, DEFAULT_OUTPUT_DIR)
+        except (FetchError, ParseError) as ex:
+            logger.warning(f"API fetch failed: {ex}, trying PNG fallback...")
+            await progress_manager.emit(
+                character,
+                {
+                    "event": "progress",
+                    "stage": "extract",
+                    "step": 0,
+                    "total_steps": 1,
+                    "percent": 50.0,
+                    "message": "API 失敗，改用 PNG 提取...",
+                },
+            )
+            try:
+                await asyncio.to_thread(
+                    extract_character_strokes,
+                    character,
+                    DEFAULT_OUTPUT_DIR,
+                    progress_callback=progress_callback,
+                )
+            except Exception as ex:
+                await progress_manager.error(character, f"Extraction failed: {ex}")
+                logger.error(f"Extraction failed for character {character}: {ex}")
 
         # Emit complete
         await progress_manager.complete(character)
