@@ -5,6 +5,7 @@ import asyncio
 import os
 import queue
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.sse import ServerSentEvent, EventSourceResponse
 from typing import Optional
@@ -194,6 +195,10 @@ export_service = ExportService()
 
 app = FastAPI(title="Stroke Editor API")
 
+# Mount static files directory
+static_dir = os.path.join(os.path.dirname(__file__), "static")
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
 
 # In-memory state
 project_state: Optional[ProjectState] = None
@@ -337,7 +342,9 @@ async def get_strokes(character: str):
         strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 
     if not strokes:
-        raise HTTPException(status_code=404, detail=f"No strokes found for '{character}'")
+        raise HTTPException(
+            status_code=404, detail=f"No strokes found for '{character}'"
+        )
 
     # Convert to response format
     response_strokes = [
