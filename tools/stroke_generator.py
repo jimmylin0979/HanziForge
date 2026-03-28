@@ -1,26 +1,36 @@
 #!/usr/bin/env python3
 """
-SVG Path 筆劃生成器 / 解析器
+SVG Path Stroke Generator / Parser
 
-功能:
-1. 解析 SVG path 字串，分析每個數字的意義
-2. 從結構化資料生成 SVG path
-3. 提供 CLI 界面讓使用者輸入 path data
+Features:
+1. Parse SVG path strings, analyzing each number's meaning
+2. Generate SVG paths from structured data
+3. Provide CLI interface for user to input path data
 
-使用方式:
+Usage:
     python tools/stroke_generator.py
-    # 輸入 path data 後會解析並顯示結構
-    # 或者使用 --generate 從結構化資料生成
+    # Input path data to parse and display structure
+    # Or use --generate to create from structured data
 """
 
 import re
-import sys
 from dataclasses import dataclass, field
-from typing import List, Tuple, Optional, Optional
+from typing import List, Tuple, Optional
+
+
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+
+logger = logging.getLogger(__name__)
 
 
 # ============================================================================
-# 資料模型
+# Data Models
 # ============================================================================
 
 
@@ -124,7 +134,9 @@ class Stroke:
         quad_count = sum(1 for c in self.commands if isinstance(c, QuadTo))
         close_count = sum(1 for c in self.commands if isinstance(c, ClosePath))
 
-        return f"筆劃包含: {move_count} M, {line_count} L, {quad_count} Q, {close_count} z"
+        return (
+            f"筆劃包含: {move_count} M, {line_count} L, {quad_count} Q, {close_count} z"
+        )
 
 
 # ============================================================================
@@ -176,22 +188,30 @@ class PathParser:
 
             if cmd == "m":  # relative moveto (視為 absolute for simplicity)
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(MoveTo(Point(numbers[num_idx], numbers[num_idx + 1])))
+                    stroke.commands.append(
+                        MoveTo(Point(numbers[num_idx], numbers[num_idx + 1]))
+                    )
                     num_idx += 2
 
             elif cmd == "M":
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(MoveTo(Point(numbers[num_idx], numbers[num_idx + 1])))
+                    stroke.commands.append(
+                        MoveTo(Point(numbers[num_idx], numbers[num_idx + 1]))
+                    )
                     num_idx += 2
 
             elif cmd == "l":  # relative lineto
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(LineTo(Point(numbers[num_idx], numbers[num_idx + 1])))
+                    stroke.commands.append(
+                        LineTo(Point(numbers[num_idx], numbers[num_idx + 1]))
+                    )
                     num_idx += 2
 
             elif cmd == "L":
                 if num_idx + 1 < len(numbers):
-                    stroke.commands.append(LineTo(Point(numbers[num_idx], numbers[num_idx + 1])))
+                    stroke.commands.append(
+                        LineTo(Point(numbers[num_idx], numbers[num_idx + 1]))
+                    )
                     num_idx += 2
 
             elif cmd == "q":  # relative quadto
@@ -424,7 +444,9 @@ class StrokeGenerator:
                 elif p.get("type") == "L":
                     parts.append(f"L{p['x']:.6f}{p['y']:.6f}")
                 elif p.get("type") == "Q":
-                    parts.append(f"Q{p['cx']:.6f}{p['cy']:.6f}{p['ex']:.6f}{p['ey']:.6f}")
+                    parts.append(
+                        f"Q{p['cx']:.6f}{p['cy']:.6f}{p['ex']:.6f}{p['ey']:.6f}"
+                    )
 
         return "".join(parts)
 
@@ -600,19 +622,33 @@ def main():
     )
 
     parser.add_argument("--parse", "-p", type=str, help="解析 SVG path 字串")
-    parser.add_argument("--generate", "-g", action="store_true", help="互動式生成新筆劃")
-    parser.add_argument("--example", "-e", action="store_true", help="顯示托字第一筆劃範例")
+    parser.add_argument(
+        "--generate", "-g", action="store_true", help="互動式生成新筆劃"
+    )
+    parser.add_argument(
+        "--example", "-e", action="store_true", help="顯示托字第一筆劃範例"
+    )
     parser.add_argument(
         "--interactive",
         "-i",
         action="store_true",
         help="互動模式: 輸入 path data 進行分析",
     )
-    parser.add_argument("--output", "-o", type=str, default=None, help="輸出 SVG 檔案路徑")
-    parser.add_argument("--width", type=int, default=540, help="SVG width (default: 540)")
-    parser.add_argument("--height", type=int, default=540, help="SVG height (default: 540)")
-    parser.add_argument("--to-dict", "-d", type=str, default=None, help="將 path 轉換為 dict 格式")
-    parser.add_argument("--description", type=str, default="", help="筆劃描述 (用於 --to-dict)")
+    parser.add_argument(
+        "--output", "-o", type=str, default=None, help="輸出 SVG 檔案路徑"
+    )
+    parser.add_argument(
+        "--width", type=int, default=540, help="SVG width (default: 540)"
+    )
+    parser.add_argument(
+        "--height", type=int, default=540, help="SVG height (default: 540)"
+    )
+    parser.add_argument(
+        "--to-dict", "-d", type=str, default=None, help="將 path 轉換為 dict 格式"
+    )
+    parser.add_argument(
+        "--description", type=str, default="", help="筆劃描述 (用於 --to-dict)"
+    )
 
     args = parser.parse_args()
 
@@ -620,104 +656,102 @@ def main():
     generator = StrokeGenerator()
 
     if args.parse:
-        # 解析指定的 path
-        print(f"輸入: {args.parse}")
-        print("-" * 50)
+        logger.info(f"Input: {args.parse}")
+        logger.info("-" * 50)
 
         analysis = path_parser.analyze(args.parse)
 
-        print(f"總指令數: {analysis['total_commands']}")
-        print(
-            f"邊界: X[{analysis['bounds']['min_x']:.2f} - {analysis['bounds']['max_x']:.2f}], "
+        logger.info(f"Total commands: {analysis['total_commands']}")
+        logger.info(
+            f"Bounds: X[{analysis['bounds']['min_x']:.2f} - {analysis['bounds']['max_x']:.2f}], "
             f"Y[{analysis['bounds']['min_y']:.2f} - {analysis['bounds']['max_y']:.2f}]"
         )
-        print(f"尺寸: {analysis['bounds']['width']:.2f} x {analysis['bounds']['height']:.2f}")
-        print()
+        logger.info(
+            f"Size: {analysis['bounds']['width']:.2f} x {analysis['bounds']['height']:.2f}"
+        )
+        logger.info("")
 
-        print("指令詳細:")
+        logger.info("Command details:")
         for cmd in analysis["commands_detail"]:
-            print(f"  [{cmd['index']:2d}] {cmd['type']}")
-            print(f"       {cmd['description']}")
-            print(f"       意義: {cmd['meaning']}")
-            print()
+            logger.info(f"  [{cmd['index']:2d}] {cmd['type']}")
+            logger.info(f"       {cmd['description']}")
+            logger.info(f"       Meaning: {cmd['meaning']}")
+            logger.info("")
 
-        print(f"重構輸出: {analysis['svg_output']}")
+        logger.info(f"Reconstructed output: {analysis['svg_output']}")
 
         if args.output:
             stroke = path_parser.parse(args.parse)
             stroke.to_svg_file(args.output, args.width, args.height)
-            print(f"已輸出 SVG 至: {args.output}")
+            logger.info(f"SVG output to: {args.output}")
 
     elif args.example:
-        # 顯示範例
-        print("=" * 60)
-        print("托字第一筆劃範例資料")
-        print("=" * 60)
+        logger.info("=" * 60)
+        logger.info("Tuoz first stroke example data")
+        logger.info("=" * 60)
 
         data = STROKE_TUO_FIRST
         data = STROKE_TUO_SECOND
-        print(f"描述: {data['description']}")
-        print(f"起始點: {data['start']}")
-        print(f"L 指令數: {len(data['line_tos'])}")
-        print(f"Q 指令數: {len(data['curves'])}")
-        print()
+        logger.info(f"Description: {data['description']}")
+        logger.info(f"Start point: {data['start']}")
+        logger.info(f"L command count: {len(data['line_tos'])}")
+        logger.info(f"Q command count: {len(data['curves'])}")
+        logger.info("")
 
-        # 生成 SVG path
-        path_d = generator.from_stroke_data(start=data["start"], line_tos=data["line_tos"], curves=data["curves"])
+        path_d = generator.from_stroke_data(
+            start=data["start"], line_tos=data["line_tos"], curves=data["curves"]
+        )
 
-        print(f"生成的 SVG Path:")
-        print(path_d)
-        print()
+        logger.info("Generated SVG Path:")
+        logger.info(path_d)
+        logger.info("")
 
-        # 解析回來驗證
         stroke = path_parser.parse(path_d)
-        print(f"解析驗證: {stroke.summary()}")
+        logger.info(f"Parse verification: {stroke.summary()}")
 
         if args.output:
             stroke.to_svg_file(args.output, args.width, args.height)
-            print(f"已輸出 SVG 至: {args.output}")
+            logger.info(f"SVG output to: {args.output}")
 
     elif args.interactive:
-        # 互動模式
-        print("SVG Path 筆劃分析器")
-        print("=" * 40)
-        print("請輸入 SVG path data (d 屬性):")
-        print("(直接貼上即可，例如: M110 170 L85 174 Q73 175 67 176 z)")
-        print()
+        logger.info("SVG Path Stroke Analyzer")
+        logger.info("=" * 40)
+        logger.info("Please enter SVG path data (d attribute):")
+        logger.info("(Just paste it, e.g.: M110 170 L85 174 Q73 175 67 176 z)")
+        logger.info("")
 
         import sys
 
         user_input = sys.stdin.read().strip()
 
         if user_input:
-            print("\n分析結果:")
-            print("-" * 40)
+            logger.info("\nAnalysis results:")
+            logger.info("-" * 40)
             analysis = path_parser.analyze(user_input)
 
-            print(f"指令數: {analysis['total_commands']}")
-            print(f"邊界: {analysis['bounds']}")
-            print()
+            logger.info(f"Command count: {analysis['total_commands']}")
+            logger.info(f"Bounds: {analysis['bounds']}")
+            logger.info("")
 
-            for cmd in analysis["commands_detail"][:5]:  # 只顯示前5個
-                print(f"  {cmd['type']}: {cmd['description']}")
+            for cmd in analysis["commands_detail"][:5]:
+                logger.info(f"  {cmd['type']}: {cmd['description']}")
 
             if analysis["total_commands"] > 5:
-                print(f"  ... (還有 {analysis['total_commands'] - 5} 個指令)")
+                logger.info(f"  ... ({analysis['total_commands'] - 5} more commands)")
 
-            print()
-            print(f"SVG Path: {analysis['svg_output']}")
+            logger.info("")
+            logger.info(f"SVG Path: {analysis['svg_output']}")
 
     elif args.to_dict:
         result = path_parser.to_stroke_dict(args.to_dict, args.description)
         import json
 
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        logger.info(json.dumps(result, indent=2, ensure_ascii=False))
         with open("data.json", "w") as file:
             json.dump(result, file, indent=4, sort_keys=True)
-        print("已將結果輸出到 data.json")
+        logger.info("Output to data.json")
 
     else:
-        # 預設: 顯示說明
         parser.print_help()
 
 

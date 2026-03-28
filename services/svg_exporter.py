@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-將筆劃資料匯出為單一 SVG 檔案
+Export stroke data to individual SVG files.
 
-遵循現有的 export_service.py 模式，但專門用於從 API/XML 來的向量筆劃。
+Follows the existing export_service.py pattern, but specifically designed
+for vector strokes from API/XML sources.
 """
 
 from pathlib import Path
@@ -12,7 +13,7 @@ from services.svg_parser import StrokeData
 
 
 # ============================================================================
-# 常數
+# Constants
 # ============================================================================
 
 CANVAS_SIZE = 1024
@@ -31,12 +32,12 @@ COLORS = [
 
 
 # ============================================================================
-# 匯出器
+# Exporter
 # ============================================================================
 
 
 class StrokeSvgExporter:
-    """將筆劃資料匯出為 SVG 檔案"""
+    """Export stroke data to SVG files."""
 
     def __init__(self, canvas_size: int = CANVAS_SIZE):
         self.canvas_size = canvas_size
@@ -48,15 +49,15 @@ class StrokeSvgExporter:
         output_dir: Path,
     ) -> List[Path]:
         """
-        將每個筆劃匯出為獨立的 SVG 檔案
+        Export each stroke as individual SVG files.
 
         Args:
-            strokes: StrokeData 列表
-            character: 字元
-            output_dir: 輸出目錄
+            strokes: List of StrokeData
+            character: Character
+            output_dir: Output directory
 
         Returns:
-            產生的檔案路徑列表
+            List of created file paths
         """
         output_dir.mkdir(parents=True, exist_ok=True)
         created_files = []
@@ -79,15 +80,15 @@ class StrokeSvgExporter:
         output_path: Path,
     ) -> Path:
         """
-        將所有筆劃匯出為一個 SVG 檔案
+        Export all strokes as a single SVG file.
 
         Args:
-            strokes: StrokeData 列表
-            character: 字元
-            output_path: 輸出檔案路徑
+            strokes: List of StrokeData
+            character: Character
+            output_path: Output file path
 
         Returns:
-            產生的檔案路徑
+            Path to created file
         """
         path_elements = []
         for stroke in strokes:
@@ -106,7 +107,7 @@ class StrokeSvgExporter:
         return output_path
 
     def _create_svg(self, path_d: str, color: str) -> str:
-        """建立單一筆劃 SVG"""
+        """Create single stroke SVG."""
         return (
             f'<svg fill="{color}" width="{self.canvas_size}" '
             f'height="{self.canvas_size}" '
@@ -118,7 +119,7 @@ class StrokeSvgExporter:
 
 
 # ============================================================================
-# 便利函數
+# Convenience Functions
 # ============================================================================
 
 
@@ -128,15 +129,15 @@ def export_stroke_svgs(
     output_dir: Path,
 ) -> List[Path]:
     """
-    便利函數：匯出筆劃為獨立 SVG 檔案
+    Convenience function: Export strokes as individual SVG files.
 
     Args:
-        strokes: StrokeData 列表
-        character: 字元
-        output_dir: 輸出目錄
+        strokes: List of StrokeData
+        character: Character
+        output_dir: Output directory
 
     Returns:
-        產生的檔案路徑列表
+        List of created file paths
 
     Example:
         >>> from services.svg_fetcher import fetch_stroke_xml

@@ -3,12 +3,10 @@
 
 import asyncio
 import queue
-import sys
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.sse import ServerSentEvent, EventSourceResponse
-from pydantic import BaseModel
 from typing import Optional
 
 from services.stroke_service import StrokeService
@@ -23,7 +21,6 @@ from models.stroke import (
 )
 from constants import CANVAS_SIZE, DEFAULT_OUTPUT_DIR
 from logging_config import setup_logging, get_logger
-from extract_strokes import extract_character_strokes
 
 
 class ProgressManager:
@@ -195,42 +192,6 @@ export_service = ExportService()
 app = FastAPI(title="Stroke Editor API")
 
 
-class StrokeInput(BaseModel):
-    character: str
-
-
-class StrokeTransform(BaseModel):
-    rotation: float = 0
-    translate_x: float = 0
-    translate_y: float = 0
-    mirror_h: bool = False
-    mirror_v: bool = False
-    scale: float = 1.0
-
-
-class StrokeUpdate(BaseModel):
-    index: int
-    transform: StrokeTransform
-
-
-class StrokeResponse(BaseModel):
-    index: int
-    path: str
-    color: str
-    rotation: float = 0
-    translate_x: float = 0
-    translate_y: float = 0
-    mirror_h: bool = False
-    mirror_v: bool = False
-    scale: float = 1.0
-
-
-class ProjectState(BaseModel):
-    character: str
-    strokes: list[StrokeResponse]
-    canvas_size: tuple[int, int] = (540, 540)
-
-
 # In-memory state
 project_state: Optional[ProjectState] = None
 
@@ -314,8 +275,8 @@ async def get_strokes(character: str):
                 progress_callback=progress_callback,
             )
         except Exception as ex:
-            await progress_manager.error(character, f"提取失敗: {ex}")
-            print(ex)
+            await progress_manager.error(character, f"Extraction failed: {ex}")
+            logger.error(f"Extraction failed for character {character}: {ex}")
 
         # Emit complete
         await progress_manager.complete(character)
@@ -323,7 +284,9 @@ async def get_strokes(character: str):
         strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 
     if not strokes:
-        raise HTTPException(status_code=404, detail=f"No strokes found for '{character}'")
+        raise HTTPException(
+            status_code=404, detail=f"No strokes found for '{character}'"
+        )
 
     # Convert to response format
     response_strokes = [

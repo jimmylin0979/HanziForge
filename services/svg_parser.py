@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-將教育部 XML 筆劃資料轉換為 SVG Path 格式
+Convert Ministry of Education XML stroke data to SVG Path format.
 
-XML 格式:
-- <Word unicode="X" x="1024" y="1024"> - 根元素，x/y 是 viewBox 尺寸
-- <Stroke> - 單一筆劃
-- <Outline> - 筆劃輪廓
-- <MoveTo x=".." y=".."/> - 移動到
-- <LineTo flexible="false|true" x=".." y=".."/> - 直線，flexible=true 表示提筆
-- <QuadTo flexible="false|true" x1=".." x2=".." y1=".." y2=".."/> - 二次貝茲曲線
+XML Format:
+- <Word unicode="X" x="1024" y="1024"> - root element, x/y are viewBox dimensions
+- <Stroke> - single stroke
+- <Outline> - stroke outline
+- <MoveTo x=".." y=".."/> - move to
+- <LineTo flexible="false|true" x=".." y=".."/> - line, flexible=true means pen lift
+- <QuadTo flexible="false|true" x1=".." x2=".." y1=".." y2=".."/> - quadratic Bezier curve
 
-SVG Path 格式:
+SVG Path Format:
 - M x y - moveto
 - L x y - lineto
 - Q x1 y1 x2 y2 - quadratic bezier
@@ -25,7 +25,7 @@ from xml.etree import ElementTree as ET
 
 
 # ============================================================================
-# 常數
+# Constants
 # ============================================================================
 
 SOURCE_VIEWBOX_SIZE = 1024
@@ -33,13 +33,13 @@ TARGET_VIEWBOX_SIZE = 1024
 
 
 # ============================================================================
-# 資料模型
+# Data Models
 # ============================================================================
 
 
 @dataclass
 class StrokeData:
-    """單一筆劃資料"""
+    """Single stroke data."""
 
     index: int
     path_d: str
@@ -48,34 +48,34 @@ class StrokeData:
 
 
 # ============================================================================
-# 解析器
+# Parser
 # ============================================================================
 
 
 class StrokeXmlParser:
     """
-    將教育部 XML 筆劃資料轉換為 SVG Path 格式
+    Convert Ministry of Education XML stroke data to SVG Path format.
     """
 
-    # 縮放比例
+    # Scale ratio
     SCALE = TARGET_VIEWBOX_SIZE / SOURCE_VIEWBOX_SIZE
 
     def __init__(self):
         pass
 
     def parse(self, xml_string: str) -> List[StrokeData]:
-        # 移除多餘的空白和換行
+        # Remove extra whitespace and newlines
         xml_string = self._preprocess_xml(xml_string)
 
-        # 解析 XML
+        # Parse XML
         root = ET.fromstring(xml_string)
 
-        # 取得 viewBox 尺寸，如果沒有則自動偵測
+        # Get viewBox dimensions, auto-detect if not available
         viewbox_width = root.get("x")
         viewbox_height = root.get("y")
 
         if viewbox_width is None or viewbox_height is None:
-            # 自動偵測實際座標範圍
+            # Auto-detect actual coordinate range
             max_coord = self._detect_max_coordinate(xml_string)
             viewbox_width = max_coord
             viewbox_height = max_coord
@@ -83,11 +83,11 @@ class StrokeXmlParser:
         viewbox_width = int(viewbox_width)
         viewbox_height = int(viewbox_height)
 
-        # 計算縮放比例
+        # Calculate scale ratio
         self._scale_x = TARGET_VIEWBOX_SIZE / viewbox_width
         self._scale_y = TARGET_VIEWBOX_SIZE / viewbox_height
 
-        # 解析每個筆劃
+        # Parse each stroke
         strokes = []
         for i, stroke_elem in enumerate(root.findall("Stroke"), start=1):
             outline_elem = stroke_elem.find("Outline")
@@ -108,7 +108,7 @@ class StrokeXmlParser:
         return strokes
 
     def _preprocess_xml(self, xml_string: str) -> str:
-        # 移除 UTF-8 BOM (如果存在)
+        # Remove UTF-8 BOM if present
         if xml_string.startswith("\ufeff"):
             xml_string = xml_string[1:]
 
@@ -131,11 +131,11 @@ class StrokeXmlParser:
 
     def _parse_outline(self, outline_elem: ET.Element) -> str | None:
         """
-        解析 <Outline> 元素為 SVG path d 屬性
+        Parse <Outline> element to SVG path d attribute.
 
         Returns:
-            SVG path d 字串，如 "M 100 200 Q 150 250 200 300"
-            如果沒有有效的路徑則返回 None
+            SVG path d string, e.g., "M 100 200 Q 150 250 200 300"
+            Returns None if no valid path
         """
         parts = []
         current_x, current_y = 0.0, 0.0
@@ -152,7 +152,7 @@ class StrokeXmlParser:
             elif tag == "LineTo":
                 flexible = child.get("flexible", "false").lower() == "true"
                 if flexible:
-                    # flexible=true 表示提筆移動，不畫線
+                    # flexible=true means pen lift, don't draw line
                     continue
 
                 x = float(child.get("x", 0))
@@ -163,17 +163,16 @@ class StrokeXmlParser:
             elif tag == "QuadTo":
                 flexible = child.get("flexible", "false").lower() == "true"
                 if flexible:
-                    # flexible=true 表示提筆移動，跳過這個曲線
+                    # flexible=true means pen lift, skip this curve
                     continue
 
                 x1 = float(child.get("x1", 0))
                 y1 = float(child.get("y1", 0))
                 x2 = float(child.get("x2", 0))
                 y2 = float(child.get("y2", 0))
-                sx, sy = current_x, current_y
                 ex, ey = self._scale(x2, y2)
                 cx, cy = self._scale(x1, y1)
-                # SVG Q 命令: Q control_x control_y end_x end_y
+                # SVG Q command: Q control_x control_y end_x end_y
                 parts.append(f"Q {cx:.2f} {cy:.2f} {ex:.2f} {ey:.2f}")
                 current_x, current_y = ex, ey
 
@@ -183,34 +182,34 @@ class StrokeXmlParser:
         return " ".join(parts)
 
     def _scale(self, x: float, y: float) -> tuple[float, float]:
-        """縮放座標到目標尺寸"""
+        """Scale coordinates to target dimensions."""
         return (x * self._scale_x, y * self._scale_y)
 
 
 # ============================================================================
-# 便利函數
+# Convenience Functions
 # ============================================================================
 
 
 def parse_stroke_xml(xml_string: str) -> List[StrokeData]:
     """
-    解析 XML 字串為筆劃資料
+    Parse XML string to stroke data.
 
-    這是方便使用的頂層函數。
+    This is a convenient top-level function.
 
     Args:
-        xml_string: XML 筆劃資料字串
+        xml_string: XML stroke data string
 
     Returns:
-        StrokeData 列表
+        List of StrokeData
 
     Example:
         >>> from services.svg_fetcher import fetch_stroke_xml
         >>> from services.svg_parser import parse_stroke_xml
         >>> xml = fetch_stroke_xml("高")
         >>> strokes = parse_stroke_xml(xml)
-        >>> print(f"找到 {len(strokes)} 個筆劃")
-        找到 10 個筆劃
+        >>> print(f"Found {len(strokes)} strokes")
+        Found 10 strokes
     """
     parser = StrokeXmlParser()
     return parser.parse(xml_string)

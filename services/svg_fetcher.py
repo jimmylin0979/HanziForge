@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-從教育部筆順學習網抓取向量筆劃資料
+Fetch vector stroke data from Ministry of Education stroke order website.
 
-此模組從 HTML 頁面提取內嵌的 XML 筆劃資料，
-這些資料包含原生貝茲曲線，完全避免 PNG rasterization 造成的鋸齒問題。
+This module extracts embedded XML stroke data from HTML pages.
+The data contains native Bezier curves, completely avoiding the jagged
+edges caused by PNG rasterization.
 
 Usage:
     from services.svg_fetcher import fetch_stroke_xml
@@ -18,7 +19,7 @@ import requests
 
 
 # ============================================================================
-# 常數定義
+# Constants
 # ============================================================================
 
 BASE_URL = "https://stroke-order.learningweb.moe.edu.tw"
@@ -26,40 +27,40 @@ SEARCH_URL = f"{BASE_URL}/searchW.jsp"
 
 
 # ============================================================================
-# 錯誤類別
+# Error Classes
 # ============================================================================
 
 
 class FetchError(Exception):
-    """抓取過程中的自訂錯誤"""
+    """Custom error during fetching."""
 
     pass
 
 
 class ParseError(Exception):
-    """解析過程中的自訂錯誤"""
+    """Custom error during parsing."""
 
     pass
 
 
 # ============================================================================
-# 抓取器類別
+# Fetcher Class
 # ============================================================================
 
 
 class StrokeXmlFetcher:
     """
-    教育部筆順學習網 XML 資料抓取器
+    Ministry of Education stroke order XML data fetcher.
 
-    負責從 HTML 頁面提取內嵌的向量筆劃資料。
+    Extracts embedded vector stroke data from HTML pages.
     """
 
     def __init__(self, timeout: int = 30):
         """
-        初始化抓取器
+        Initialize the fetcher.
 
         Args:
-            timeout: 請求超時秒數
+            timeout: Request timeout in seconds
         """
         self.timeout = timeout
         self._session = requests.Session()
@@ -73,17 +74,17 @@ class StrokeXmlFetcher:
 
     def fetch(self, char: str) -> str:
         """
-        抓取指定字元的 XML 筆劃資料
+        Fetch XML stroke data for a given character.
 
         Args:
-            char: 要抓取的漢字 (單一字元)
+            char: Chinese character to fetch (single character)
 
         Returns:
-            XML 字串，包含所有筆劃的貝茲曲線資料
+            XML string containing all stroke Bezier curve data
 
         Raises:
-            FetchError: 網路請求失敗
-            ParseError: 無法從 HTML 中解析 XML
+            FetchError: Network request failed
+            ParseError: Unable to parse XML from HTML
         """
         unicode_hex = char.encode("utf-8").hex().upper()
         url = f"{SEARCH_URL}?WORD={quote(char)}"
@@ -92,13 +93,15 @@ class StrokeXmlFetcher:
             response = self._session.get(url, timeout=self.timeout)
             response.raise_for_status()
         except requests.RequestException as e:
-            raise FetchError(f"無法連線到教育部網站: {e}")
+            raise FetchError(f"Cannot connect to Ministry of Education website: {e}")
 
-        # 從 HTML 中提取 XML
+        # Extract XML from HTML
         xml_data = self._extract_xml_from_html(response.text, unicode_hex)
 
         if not xml_data:
-            raise ParseError(f"無法找到字元 '{char}' (U+{unicode_hex}) 的筆劃資料")
+            raise ParseError(
+                f"Cannot find stroke data for character '{char}' (U+{unicode_hex})"
+            )
 
         return xml_data
 
@@ -125,58 +128,38 @@ class StrokeXmlFetcher:
 
         return None
 
-        start = html.find("<?xml version")
-        end = len(html)
-
-        end_markers = ['";', "';", '";', "';", '" + "', '";', "';", '</Word>"']
-        for marker in end_markers:
-            pos = html.find(marker, start)
-            if pos != -1 and pos < end:
-                end = pos
-                break
-
-        xml_raw = html[start:end]
-        if xml_raw.endswith('"') or xml_raw.endswith("'"):
-            xml_raw = xml_raw[:-1]
-
-        xml_content = self._clean_xml_content(xml_raw)
-        if self._validate_xml(xml_content):
-            return xml_content
-
-        return None
-
     def _clean_xml_content(self, content: str) -> str:
-        # 解碼 HTML 實體 (如 &quot; -> ")
+        # Decode HTML entities (e.g., &quot; -> ")
         content = html_module.unescape(content)
 
-        # 處理 JavaScript 轉義 (如 \" -> ")
+        # Handle JavaScript escaping (e.g., \" -> ")
         content = content.replace('\\"', '"')
         content = content.replace("\\'", "'")
         content = content.replace("\\\\", "\\")
 
-        # 處理換行: 先將 \n 替換成特殊標記
+        # Handle newlines: replace \n with special marker first
         content = content.replace("\\n", "__XML_NEWLINE__")
-        # 清理多餘的空白，但保留換行
+        # Clean extra whitespace but preserve newlines
         content = re.sub(r"[ \t\r]+", " ", content)
-        # 恢復換行
+        # Restore newlines
         content = content.replace("__XML_NEWLINE__", "\n")
 
         return content.strip()
 
     def _validate_xml(self, content: str) -> bool:
         """
-        驗證 XML 內容是否有效
+        Validate XML content.
 
         Args:
-            content: XML 字串
+            content: XML string
 
         Returns:
-            是否為有效的筆劃 XML
+            True if valid stroke XML, False otherwise
         """
         if not content:
             return False
 
-        # 基本驗證
+        # Basic validation
         if "<?xml version" not in content:
             return False
         if "<Word" not in content:
@@ -190,26 +173,26 @@ class StrokeXmlFetcher:
 
 
 # ============================================================================
-# 便利函數
+# Convenience Functions
 # ============================================================================
 
 
 def fetch_stroke_xml(char: str, timeout: int = 30) -> str:
     """
-    抓取指定字元的 XML 筆劃資料
+    Fetch XML stroke data for a given character.
 
-    這是方便使用的頂層函數。
+    This is a convenient top-level function.
 
     Args:
-        char: 要抓取的漢字 (單一字元)
-        timeout: 請求超時秒數
+        char: Chinese character to fetch (single character)
+        timeout: Request timeout in seconds
 
     Returns:
-        XML 字串
+        XML string
 
     Raises:
-        FetchError: 網路請求失敗
-        ParseError: 無法從 HTML 中解析 XML
+        FetchError: Network request failed
+        ParseError: Unable to parse XML from HTML
 
     Example:
         >>> xml = fetch_stroke_xml("高")

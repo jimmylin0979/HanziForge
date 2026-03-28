@@ -176,16 +176,12 @@ def load_all_strokes(stroke_dir: Path, char: str, num_strokes: int) -> List[Dict
         svg_path = stroke_dir / f"{char}_stroke_{i:02d}.svg"
         if not svg_path.exists():
             logger.warning(f"Cannot find: {svg_path}")
-            print(f"  警告: 找不到 {svg_path}")
             continue
 
         stroke_data = load_stroke_svg(svg_path)
         strokes.append(stroke_data)
         logger.info(
             f"Loaded stroke {i}: {len(stroke_data['paths'])} paths, color={stroke_data['color']}"
-        )
-        print(
-            f"  載入筆劃 {i}: {len(stroke_data['paths'])} 個路徑, 顏色={stroke_data['color']}"
         )
 
     return strokes
@@ -204,7 +200,6 @@ def generate_variations(
 
     for v in range(1, num_variations + 1):
         logger.info(f"Generating variation {v}/{num_variations}")
-        print(f"\n生成變化版本 {v}/{num_variations}...")
 
         transformed_strokes = []
 
@@ -219,15 +214,12 @@ def generate_variations(
             logger.debug(
                 f"Stroke {i + 1}: scale={scale:.2f}, angle={angle:.1f}°, tx={tx:.1f}, ty={ty:.1f}"
             )
-            print(
-                f"  筆劃 {i + 1}: scale={scale:.2f}, angle={angle:.1f}°, tx={tx:.1f}, ty={ty:.1f}"
-            )
 
         output_path = output_dir / f"{char}_variation_{v:02d}.svg"
         combine_strokes_to_svg(transformed_strokes, output_path)
-        print(f"  輸出: {output_path.name}")
+        logger.info(f"Generated variation {v}: {output_path.name}")
 
-    print(f"\n完成！共生成 {num_variations} 個變化版本")
+    logger.info(f"Complete! Generated {num_variations} variations")
 
 
 def randomize_character_strokes(
@@ -245,16 +237,15 @@ def randomize_character_strokes(
         return False
 
     logger.info(f"Detected {num_strokes} strokes for character: {character}")
-    print(f"自動偵測到 {num_strokes} 個筆劃")
 
-    print("\n載入筆劃...")
+    logger.info("Loading strokes...")
     strokes = load_all_strokes(input_dir, character, num_strokes)
 
     if not strokes:
         logger.error("No stroke files loaded")
         return False
 
-    print(f"\n成功載入 {len(strokes)} 個筆劃")
+    logger.info(f"Successfully loaded {len(strokes)} strokes")
 
     generate_variations(
         strokes,
@@ -270,54 +261,58 @@ def randomize_character_strokes(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="隨機重組筆劃生成器")
+    parser = argparse.ArgumentParser(description="Randomized stroke generator")
     parser.add_argument(
         "character",
         type=str,
-        help="要處理的漢字",
+        help="Chinese character to process",
     )
     parser.add_argument(
         "--input",
         "-i",
         type=str,
         default="output",
-        help="筆劃 SVG 檔案目錄 (預設: output)",
+        help="Stroke SVG file directory (default: output)",
     )
     parser.add_argument(
         "--output",
         "-o",
         type=str,
         default="variations",
-        help="輸出目錄 (預設: variations)",
+        help="Output directory (default: variations)",
     )
     parser.add_argument(
-        "--num-strokes", "-n", type=int, default=None, help="筆劃數量 (預設: 自動偵測)"
+        "--num-strokes",
+        "-n",
+        type=int,
+        default=None,
+        help="Number of strokes (default: auto-detect)",
     )
     parser.add_argument(
         "--variations",
         "-v",
         type=int,
         default=DEFAULT_VARIATIONS,
-        help=f"生成變化數量 (預設: {DEFAULT_VARIATIONS})",
+        help=f"Number of variations to generate (default: {DEFAULT_VARIATIONS})",
     )
     parser.add_argument(
         "--rot-range",
         "-r",
         type=float,
         default=DEFAULT_ROTATION_RANGE,
-        help=f"旋轉範圍 (度) (預設: {DEFAULT_ROTATION_RANGE})",
+        help=f"Rotation range in degrees (default: {DEFAULT_ROTATION_RANGE})",
     )
     parser.add_argument(
         "--scale-min",
         type=float,
         default=DEFAULT_SCALE_MIN,
-        help=f"最小縮放 (預設: {DEFAULT_SCALE_MIN})",
+        help=f"Minimum scale (default: {DEFAULT_SCALE_MIN})",
     )
     parser.add_argument(
         "--scale-max",
         type=float,
         default=DEFAULT_SCALE_MAX,
-        help=f"最大縮放 (預設: {DEFAULT_SCALE_MAX})",
+        help=f"Maximum scale (default: {DEFAULT_SCALE_MAX})",
     )
 
     args = parser.parse_args()
@@ -331,30 +326,28 @@ def main():
         num_strokes = detect_stroke_count(input_dir, char)
         if num_strokes == 0:
             logger.error(f"Cannot find {char}_stroke_*.svg in {input_dir}")
-            print(f"錯誤: 在 {input_dir} 中找不到 {char}_stroke_*.svg 檔案")
             return
 
-    print("=" * 50)
-    print("隨機重組筆劃生成器")
-    print("=" * 50)
-    print(f"漢字: {char}")
-    print(f"輸入目錄: {input_dir}")
-    print(f"輸出目錄: {output_dir}")
-    print(f"筆劃數量: {num_strokes}")
-    print(f"變化數量: {args.variations}")
-    print(f"旋轉範圍: ±{args.rot_range}°")
-    print(f"縮放範圍: {args.scale_min} - {args.scale_max}")
-    print("=" * 50)
+    logger.info("=" * 50)
+    logger.info("Randomized stroke generator")
+    logger.info("=" * 50)
+    logger.info(f"Character: {char}")
+    logger.info(f"Input directory: {input_dir}")
+    logger.info(f"Output directory: {output_dir}")
+    logger.info(f"Number of strokes: {num_strokes}")
+    logger.info(f"Number of variations: {args.variations}")
+    logger.info(f"Rotation range: ±{args.rot_range}°")
+    logger.info(f"Scale range: {args.scale_min} - {args.scale_max}")
+    logger.info("=" * 50)
 
-    print("\n載入筆劃...")
+    logger.info("\nLoading strokes...")
     strokes = load_all_strokes(input_dir, char, num_strokes)
 
     if not strokes:
         logger.error("No stroke files found")
-        print("錯誤: 沒有找到任何筆劃檔案")
         return
 
-    print(f"\n成功載入 {len(strokes)} 個筆劃")
+    logger.info(f"\nSuccessfully loaded {len(strokes)} strokes")
 
     generate_variations(
         strokes,

@@ -30,10 +30,10 @@ class ValidationError(Exception):
 
 class StrokeOrderDownloader:
     """
-    教育部筆順學習網資源下載器
+    Ministry of Education stroke order resource downloader.
 
-    負責處理所有與筆順資源下載相關的邏輯，
-    將網路請求與主程式分離，提高可維護性。
+    Handles all stroke order download logic, separating network requests
+    from the main program for better maintainability.
     """
 
     def __init__(
@@ -42,10 +42,10 @@ class StrokeOrderDownloader:
         progress_callback: Optional[Callable[[dict], None]] = None,
     ):
         """
-        初始化下載器
+        Initialize the downloader.
 
         Args:
-            output_dir: 檔案輸出的目標目錄
+            output_dir: Target directory for file output
             progress_callback: Optional callback for progress updates.
                 Receives dict with: event, stage, step, total_steps, percent, message
         """
@@ -62,7 +62,6 @@ class StrokeOrderDownloader:
             content_type = response.headers.get("Content-Type", "")
             if content_type.startswith("text"):
                 logger.warning(f"Server returned text instead of file: {filepath.name}")
-                print(f"  [警告] 伺服器回傳文字而非檔案: {filepath.name}")
                 return False
 
             with open(filepath, "wb") as f:
@@ -72,19 +71,18 @@ class StrokeOrderDownloader:
 
         except requests.RequestException as e:
             logger.error(f"Download failed: {e}")
-            print(f"  [錯誤] 下載失敗: {e}")
             return False
 
     def download_stroke_card(self, char: str, fmt: str = "png") -> bool:
         """
-        下載筆順字卡
+        Download stroke card.
 
         Args:
-            char: 要下載的字元
-            fmt: 輸出格式 (png, svg, pdf)
+            char: Character to download
+            fmt: Output format (png, svg, pdf)
 
         Returns:
-            是否下載成功
+            True if download succeeded, False otherwise
         """
         if self.progress_callback:
             self.progress_callback(
@@ -94,17 +92,19 @@ class StrokeOrderDownloader:
                     "step": 1,
                     "total_steps": 2,
                     "percent": 0.0,
-                    "message": "開始下載筆順字卡...",
+                    "message": "Starting stroke card download...",
                 }
             )
 
         url = f"{BASE_URL}/stroke_card.jsp?WORD={quote(char)}&TYPE={fmt}"
         filepath = f"{char}_stroke_card.{fmt}.zip"
-        print(f"下載筆順字卡 ({fmt}): {url}")
+        logger.info(f"Downloading stroke card ({fmt}): {url}")
         res = self._download_file(url, Path(self.output_dir) / filepath)
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
-            os.system(f"unzip -o -d {os.path.join(self.output_dir, char)} {os.path.join(self.output_dir, filepath)}")
+            os.system(
+                f"unzip -o -d {os.path.join(self.output_dir, char)} {os.path.join(self.output_dir, filepath)}"
+            )
 
             if self.progress_callback:
                 self.progress_callback(
@@ -114,20 +114,20 @@ class StrokeOrderDownloader:
                         "step": 1,
                         "total_steps": 2,
                         "percent": 50.0,
-                        "message": "筆順字卡下載完成",
+                        "message": "Stroke card download complete",
                     }
                 )
         return res
 
     def download_char_image(self, char: str) -> bool:
         """
-        下載字符圖片
+        Download character image.
 
         Args:
-            char: 要下載的字元
+            char: Character to download
 
         Returns:
-            是否下載成功
+            True if download succeeded, False otherwise
         """
         if self.progress_callback:
             self.progress_callback(
@@ -137,19 +137,19 @@ class StrokeOrderDownloader:
                     "step": 2,
                     "total_steps": 2,
                     "percent": 50.0,
-                    "message": "開始下載字符圖片...",
+                    "message": "Starting character image download...",
                 }
             )
 
         unicode_hex = format(ord(char), "X")
         url = f"{BASE_URL}/words/{unicode_hex}.png"
         filepath = f"{char}_image.png"
-        print(f"下載字符圖片: {url}")
+        logger.info(f"Downloading character image: {url}")
         res = self._download_file(url, Path(self.output_dir) / filepath)
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
             source_path = os.path.join(self.output_dir, filepath)
-            destination_path = os.path.join(self.output_dir, char)  # Must include the filename
+            destination_path = os.path.join(self.output_dir, char)
             if os.path.exists(os.path.join(destination_path, filepath)):
                 os.remove(os.path.join(destination_path, filepath))
             shutil.move(source_path, destination_path)
@@ -162,7 +162,7 @@ class StrokeOrderDownloader:
                         "step": 2,
                         "total_steps": 2,
                         "percent": 100.0,
-                        "message": "字符圖片下載完成",
+                        "message": "Character image download complete",
                     }
                 )
         return res
@@ -170,10 +170,10 @@ class StrokeOrderDownloader:
 
 def validate_character(char: str) -> None:
     if not char:
-        raise ValidationError("字元不能為空")
+        raise ValidationError("Character cannot be empty")
 
     if len(char) != 1:
-        raise ValidationError(f"只能輸入單一字元，收到: {char}")
+        raise ValidationError(f"Single character expected, got: {char}")
 
     if not ("\u4e00" <= char <= "\u9fff"):
         logger.warning(f"Character '{char}' may not be a Chinese character")
@@ -190,29 +190,29 @@ def format_file_size(size_bytes: int) -> str:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="下載教育部筆順學習網的筆順資源",
+        description="Download stroke order resources from Ministry of Education",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
-    parser.add_argument("character", nargs="?", help="要下載的字元")
+    parser.add_argument("character", nargs="?", help="Character to download")
     parser.add_argument(
         "--format",
         "-f",
         choices=SUPPORTED_FORMATS,
         default=DEFAULT_FORMAT,
-        help=f"筆順字卡格式 (預設: {DEFAULT_FORMAT})",
+        help=f"Stroke card format (default: {DEFAULT_FORMAT})",
     )
     parser.add_argument(
         "output_dir",
         nargs="?",
         default="./output",
-        help="輸出目錄 (預設: ./output)",
+        help="Output directory (default: ./output)",
     )
 
     args = parser.parse_args()
 
     if not args.character:
-        parser.error("請提供要下載的字元")
+        parser.error("Character to download is required")
 
     char = args.character
 
@@ -224,32 +224,28 @@ def main():
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n{'=' * 50}")
-    print("開始下載筆順資源")
-    print(f"字元: {char}")
-    print(f"輸出目錄: {output_dir}")
-    print(f"{'=' * 50}\n")
+    logger.info("Starting stroke order resource download")
+    logger.info(f"Character: {char}")
+    logger.info(f"Output directory: {output_dir}")
 
     downloader = StrokeOrderDownloader(output_dir)
 
-    print(f"\n[1/2] 下載筆順字卡 ({args.format})...")
+    logger.info(f"[1/2] Downloading stroke card ({args.format})...")
     if downloader.download_stroke_card(char, args.format):
-        print(f"  [完成] 已儲存為 {char}_stroke_card.{args.format}.zip")
+        logger.info(f"  [Complete] Saved as {char}_stroke_card.{args.format}.zip")
 
-    print("\n[2/2] 下載字符圖片...")
+    logger.info("[2/2] Downloading character image...")
     if downloader.download_char_image(char):
-        print(f"  [完成] 已儲存為 {char}_image.png")
+        logger.info(f"  [Complete] Saved as {char}_image.png")
 
-    print(f"\n{'=' * 50}")
-    print("下載完成！")
-    print(f"輸出目錄: {output_dir.absolute()}")
-    print(f"{'=' * 50}\n")
+    logger.info("Download complete!")
+    logger.info(f"Output directory: {output_dir.absolute()}")
 
-    print("下載的檔案:")
+    logger.info("Downloaded files:")
     for f in sorted(output_dir.iterdir()):
         if f.is_file():
             size_str = format_file_size(f.stat().st_size)
-            print(f"  - {f.name} ({size_str})")
+            logger.info(f"  - {f.name} ({size_str})")
 
 
 if __name__ == "__main__":
