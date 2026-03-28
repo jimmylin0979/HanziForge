@@ -2,8 +2,8 @@
 """Randomized stroke generator - load SVG strokes and apply random transformations."""
 
 import argparse
+import os
 import random
-from pathlib import Path
 from typing import List, Tuple, Dict
 
 import numpy as np
@@ -21,7 +21,7 @@ from logging_config import get_logger
 logger = get_logger(__name__)
 
 
-def load_stroke_svg(svg_path: Path) -> Dict:
+def load_stroke_svg(svg_path: str) -> Dict:
     tree = ET.parse(svg_path)
     root = tree.getroot()
 
@@ -143,7 +143,7 @@ def _transform_path_simple(
     return " ".join(result_parts)
 
 
-def combine_strokes_to_svg(strokes: List[Dict], output_path: Path):
+def combine_strokes_to_svg(strokes: List[Dict], output_path: str):
     width = CANVAS_SIZE
     height = CANVAS_SIZE
 
@@ -156,25 +156,28 @@ def combine_strokes_to_svg(strokes: List[Dict], output_path: Path):
             svg_content += f'  <path d="{path["d"]}" fill="{path["fill"]}"/>\n'
 
     svg_content += "</svg>"
-    output_path.write_text(svg_content, encoding="utf-8")
+
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(svg_content)
 
 
-def detect_stroke_count(stroke_dir: Path, char: str) -> int:
+def detect_stroke_count(stroke_dir: str, char: str) -> int:
     count = 0
     for i in range(1, 100):
-        svg_path = stroke_dir / f"{char}_stroke_{i:02d}.svg"
-        if svg_path.exists():
+        svg_path = os.path.join(stroke_dir, f"{char}_stroke_{i:02d}.svg")
+        if os.path.exists(svg_path):
             count += 1
         else:
             break
     return count
 
 
-def load_all_strokes(stroke_dir: Path, char: str, num_strokes: int) -> List[Dict]:
+def load_all_strokes(stroke_dir: str, char: str, num_strokes: int) -> List[Dict]:
     strokes = []
     for i in range(1, num_strokes + 1):
-        svg_path = stroke_dir / f"{char}_stroke_{i:02d}.svg"
-        if not svg_path.exists():
+        svg_path = os.path.join(stroke_dir, f"{char}_stroke_{i:02d}.svg")
+        if not os.path.exists(svg_path):
             logger.warning(f"Cannot find: {svg_path}")
             continue
 
@@ -190,13 +193,13 @@ def load_all_strokes(stroke_dir: Path, char: str, num_strokes: int) -> List[Dict
 def generate_variations(
     strokes: List[Dict],
     char: str,
-    output_dir: Path,
+    output_dir: str,
     num_variations: int,
     rot_range: float = DEFAULT_ROTATION_RANGE,
     scale_min: float = DEFAULT_SCALE_MIN,
     scale_max: float = DEFAULT_SCALE_MAX,
 ):
-    output_dir.mkdir(exist_ok=True)
+    os.makedirs(output_dir, exist_ok=True)
 
     for v in range(1, num_variations + 1):
         logger.info(f"Generating variation {v}/{num_variations}")
@@ -215,17 +218,17 @@ def generate_variations(
                 f"Stroke {i + 1}: scale={scale:.2f}, angle={angle:.1f}°, tx={tx:.1f}, ty={ty:.1f}"
             )
 
-        output_path = output_dir / f"{char}_variation_{v:02d}.svg"
+        output_path = os.path.join(output_dir, f"{char}_variation_{v:02d}.svg")
         combine_strokes_to_svg(transformed_strokes, output_path)
-        logger.info(f"Generated variation {v}: {output_path.name}")
+        logger.info(f"Generated variation {v}: {os.path.basename(output_path)}")
 
     logger.info(f"Complete! Generated {num_variations} variations")
 
 
 def randomize_character_strokes(
     character: str,
-    input_dir: Path,
-    output_dir: Path,
+    input_dir: str,
+    output_dir: str,
     num_variations: int = DEFAULT_VARIATIONS,
     rot_range: float = DEFAULT_ROTATION_RANGE,
     scale_min: float = DEFAULT_SCALE_MIN,
@@ -317,8 +320,8 @@ def main():
 
     args = parser.parse_args()
 
-    input_dir = Path(args.input)
-    output_dir = Path(args.output)
+    input_dir = args.input
+    output_dir = args.output
     char = args.character
 
     num_strokes = args.num_strokes

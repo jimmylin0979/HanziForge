@@ -12,8 +12,8 @@ Usage:
 """
 
 import argparse
+import os
 import sys
-from pathlib import Path
 
 from download_stroke_order import StrokeOrderDownloader, validate_character
 from extract_strokes import extract_character_strokes
@@ -46,20 +46,20 @@ def validate_character_cli(char: str) -> None:
     validate_character(char)
 
 
-def check_downloaded(char: str, output_dir: Path) -> bool:
-    png_dir = output_dir / char
-    if not png_dir.exists():
+def check_downloaded(char: str, output_dir: str) -> bool:
+    png_dir = os.path.join(output_dir, char)
+    if not os.path.exists(png_dir):
         return False
-    png_files = list(png_dir.glob("*.png"))
+    png_files = [f for f in os.listdir(png_dir) if f.endswith(".png")]
     return len(png_files) > 0
 
 
-def check_extracted(char: str, output_dir: Path) -> bool:
-    svg_files = list(output_dir.glob(f"{char}_stroke_*.svg"))
+def check_extracted(char: str, output_dir: str) -> bool:
+    svg_files = [f for f in os.listdir(output_dir) if f.startswith(f"{char}_stroke_") and f.endswith(".svg")]
     return len(svg_files) > 0
 
 
-def run_download(char: str, fmt: str, output_dir: Path) -> bool:
+def run_download(char: str, fmt: str, output_dir: str) -> bool:
     logger.info("Step 1/3: Download stroke resources")
     logger.info(f"   Character: {char}")
     logger.info(f"   Format: {fmt}")
@@ -86,9 +86,7 @@ def run_download(char: str, fmt: str, output_dir: Path) -> bool:
         return False
 
 
-def run_extract(
-    char: str, output_dir: Path, require_download: bool = True, source: str = "api"
-) -> bool:
+def run_extract(char: str, output_dir: str, require_download: bool = True, source: str = "api") -> bool:
     """Execute stroke extraction."""
     if source == "api":
         return run_extract_from_api(char, output_dir)
@@ -96,7 +94,7 @@ def run_extract(
         return run_extract_from_png(char, output_dir, require_download)
 
 
-def run_extract_from_api(char: str, output_dir: Path) -> bool:
+def run_extract_from_api(char: str, output_dir: str) -> bool:
     """Extract vector stroke data directly from API."""
     logger.info("Step 2/3: Extract strokes (vector source)")
     logger.info(f"   Character: {char}")
@@ -112,7 +110,7 @@ def run_extract_from_api(char: str, output_dir: Path) -> bool:
         strokes = parse_stroke_xml(xml_data)
         logger.info(f"      Found {len(strokes)} strokes")
 
-        output_dir.mkdir(parents=True, exist_ok=True)
+        os.makedirs(output_dir, exist_ok=True)
         created_files = export_stroke_svgs(strokes, char, output_dir)
         logger.info(f"      Exported {len(created_files)} SVG files")
 
@@ -136,9 +134,7 @@ def run_extract_from_api(char: str, output_dir: Path) -> bool:
         return False
 
 
-def run_extract_from_png(
-    char: str, output_dir: Path, require_download: bool = True
-) -> bool:
+def run_extract_from_png(char: str, output_dir: str, require_download: bool = True) -> bool:
     """Extract strokes from PNG files (legacy method)."""
     if require_download and not check_downloaded(char, output_dir):
         logger.error("Downloaded files not found")
@@ -165,8 +161,8 @@ def run_extract_from_png(
 
 def run_randomize(
     char: str,
-    input_dir: Path,
-    output_dir: Path,
+    input_dir: str,
+    output_dir: str,
     variations: int,
     rot_range: float,
     scale_min: float,
@@ -212,8 +208,8 @@ def run_full_pipeline(
     rot_range: float,
     scale_min: float,
     scale_max: float,
-    output_dir: Path = DEFAULT_OUTPUT_DIR,
-    variations_dir: Path = DEFAULT_VARIATIONS_DIR,
+    output_dir: str = DEFAULT_OUTPUT_DIR,
+    variations_dir: str = DEFAULT_VARIATIONS_DIR,
     source: str = "api",
 ) -> bool:
     logger.info("Running full pipeline")
@@ -409,17 +405,17 @@ def main():
     command = args.command
 
     if command == "download":
-        success = run_download(char, args.format, Path(args.output_dir))
+        success = run_download(char, args.format, args.output_dir)
 
     elif command == "extract":
         source = getattr(args, "source", "api")
-        success = run_extract(char, Path(args.output_dir), source=source)
+        success = run_extract(char, args.output_dir, source=source)
 
     elif command == "randomize":
         success = run_randomize(
             char,
-            Path(args.input),
-            Path(args.output),
+            args.input,
+            args.output,
             args.variations,
             args.rot_range,
             args.scale_min,

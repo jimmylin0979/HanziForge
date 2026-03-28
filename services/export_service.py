@@ -1,7 +1,7 @@
 """Export service for outputting strokes to various formats."""
 
 import json
-from pathlib import Path
+import os
 
 
 class ExportService:
@@ -40,9 +40,9 @@ class ExportService:
         self,
         strokes: list[dict],
         character: str,
-        output_dir: Path,
+        output_dir: str,
         transform_func: callable,
-    ) -> list[Path]:
+    ) -> list[str]:
         """Export each stroke as an individual SVG file.
 
         Args:
@@ -54,7 +54,7 @@ class ExportService:
         Returns:
             List of created file paths
         """
-        output_dir.mkdir(parents=True, exist_ok=True)
+        os.makedirs(output_dir, exist_ok=True)
         created_files = []
 
         for stroke in strokes:
@@ -68,8 +68,9 @@ class ExportService:
             # Write file
             index = stroke["index"]
             filename = f"{character}_stroke_{index:02d}.svg"
-            filepath = output_dir / filename
-            filepath.write_text(svg_content, encoding="utf-8")
+            filepath = os.path.join(output_dir, filename)
+            with open(filepath, "w", encoding="utf-8") as f:
+                f.write(svg_content)
             created_files.append(filepath)
 
         return created_files
@@ -78,10 +79,10 @@ class ExportService:
         self,
         strokes: list[dict],
         character: str,
-        output_path: Path,
+        output_path: str,
         canvas_size: tuple,
         transform_func: callable,
-    ) -> Path:
+    ) -> str:
         """Export all strokes as a single combined SVG file.
 
         Args:
@@ -106,14 +107,15 @@ class ExportService:
         svg_content = f'<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">{"".join(path_elements)}</svg>'
 
         # Ensure parent directory exists
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(svg_content, encoding="utf-8")
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(svg_content)
 
         return output_path
 
     def export_json(
-        self, strokes: list[dict], character: str, output_path: Path, canvas_size: tuple
-    ) -> Path:
+        self, strokes: list[dict], character: str, output_path: str, canvas_size: tuple
+    ) -> str:
         """Export strokes as JSON file without transforms.
 
         Args:
@@ -135,9 +137,8 @@ class ExportService:
         }
 
         # Ensure parent directory exists
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(
-            json.dumps(export_data, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps(export_data, indent=2, ensure_ascii=False))
 
         return output_path

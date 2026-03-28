@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Constants and configuration values for the character decomposition project."""
 
-from pathlib import Path
+import os
 
 CANVAS_SIZE = 540
 
-DEFAULT_OUTPUT_DIR = Path(__file__).parent / "output"
-DEFAULT_VARIATIONS_DIR = Path(__file__).parent / "variations"
+DEFAULT_OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "output")
+DEFAULT_VARIATIONS_DIR = os.path.join(os.path.dirname(__file__), "variations")
 
 DEFAULT_VARIATIONS = 10
 DEFAULT_ROTATION_RANGE = 15

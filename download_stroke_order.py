@@ -4,7 +4,6 @@
 import argparse
 import os
 import shutil
-from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import quote
 
@@ -38,7 +37,7 @@ class StrokeOrderDownloader:
 
     def __init__(
         self,
-        output_dir: Path,
+        output_dir: str,
         progress_callback: Optional[Callable[[dict], None]] = None,
     ):
         """
@@ -50,23 +49,24 @@ class StrokeOrderDownloader:
                 Receives dict with: event, stage, step, total_steps, percent, message
         """
         self.output_dir = output_dir
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        os.makedirs(self.output_dir, exist_ok=True)
         self.progress_callback = progress_callback
 
-    def _download_file(self, url: str, filepath: str | Path) -> bool:
-        filepath = Path(filepath)
+    def _download_file(self, url: str, filepath: str) -> bool:
         try:
             response = requests.get(url, timeout=30)
             response.raise_for_status()
 
             content_type = response.headers.get("Content-Type", "")
             if content_type.startswith("text"):
-                logger.warning(f"Server returned text instead of file: {filepath.name}")
+                logger.warning(
+                    f"Server returned text instead of file: {os.path.basename(filepath)}"
+                )
                 return False
 
             with open(filepath, "wb") as f:
                 f.write(response.content)
-            logger.info(f"Downloaded: {filepath.name}")
+            logger.info(f"Downloaded: {os.path.basename(filepath)}")
             return True
 
         except requests.RequestException as e:
@@ -99,7 +99,7 @@ class StrokeOrderDownloader:
         url = f"{BASE_URL}/stroke_card.jsp?WORD={quote(char)}&TYPE={fmt}"
         filepath = f"{char}_stroke_card.{fmt}.zip"
         logger.info(f"Downloading stroke card ({fmt}): {url}")
-        res = self._download_file(url, Path(self.output_dir) / filepath)
+        res = self._download_file(url, os.path.join(self.output_dir, filepath))
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
             os.system(
@@ -145,7 +145,7 @@ class StrokeOrderDownloader:
         url = f"{BASE_URL}/words/{unicode_hex}.png"
         filepath = f"{char}_image.png"
         logger.info(f"Downloading character image: {url}")
-        res = self._download_file(url, Path(self.output_dir) / filepath)
+        res = self._download_file(url, os.path.join(self.output_dir, filepath))
         if res:
             os.makedirs(os.path.join(self.output_dir, char), exist_ok=True)
             source_path = os.path.join(self.output_dir, filepath)
@@ -221,8 +221,8 @@ def main():
     except ValidationError as e:
         parser.error(str(e))
 
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = args.output_dir
+    os.makedirs(output_dir, exist_ok=True)
 
     logger.info("Starting stroke order resource download")
     logger.info(f"Character: {char}")
@@ -239,13 +239,14 @@ def main():
         logger.info(f"  [Complete] Saved as {char}_image.png")
 
     logger.info("Download complete!")
-    logger.info(f"Output directory: {output_dir.absolute()}")
+    logger.info(f"Output directory: {os.path.abspath(output_dir)}")
 
     logger.info("Downloaded files:")
-    for f in sorted(output_dir.iterdir()):
-        if f.is_file():
-            size_str = format_file_size(f.stat().st_size)
-            logger.info(f"  - {f.name} ({size_str})")
+    for f in sorted(os.listdir(output_dir)):
+        filepath = os.path.join(output_dir, f)
+        if os.path.isfile(filepath):
+            size_str = format_file_size(os.path.getsize(filepath))
+            logger.info(f"  - {f} ({size_str})")
 
 
 if __name__ == "__main__":

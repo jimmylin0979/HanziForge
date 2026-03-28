@@ -2,7 +2,7 @@
 """Extract strokes from PNG files using image comparison."""
 
 import argparse
-from pathlib import Path
+import os
 from typing import Callable, Optional
 
 import cv2
@@ -40,7 +40,7 @@ def find_diff(prev_img: np.ndarray, curr_img: np.ndarray) -> np.ndarray:
     return diff
 
 
-def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Path):
+def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: str):
     contours, _ = cv2.findContours(
         diff_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
@@ -65,13 +65,16 @@ def create_colored_stroke(diff_mask: np.ndarray, color_hex: str, output_path: Pa
     for path_d in paths_data:
         svg_content += f'<path d="{path_d}"/>\n'
     svg_content += "</svg>"
-    output_path.write_text(svg_content, encoding="utf-8")
+
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(svg_content)
     return len(contours)
 
 
 def extract_character_strokes(
     character: str,
-    output_dir: Path,
+    output_dir: str,
     progress_callback: Optional[Callable[[dict], None]] = None,
 ) -> bool:
     """
@@ -87,11 +90,13 @@ def extract_character_strokes(
         True if extraction succeeded, False otherwise.
     """
     char = character
-    png_dir = output_dir / char
-    output_dir.mkdir(exist_ok=True)
+    png_dir = os.path.join(output_dir, char)
+    os.makedirs(output_dir, exist_ok=True)
 
     prefix = str(char.encode("utf-16-be").hex())
-    png_files = sorted(png_dir.glob(f"{prefix}_*.png"))
+    png_files = sorted(
+        f for f in os.listdir(png_dir) if f.startswith(prefix) and f.endswith(".png")
+    )
 
     if not png_files:
         logger.error(f"Cannot find {png_dir}/{prefix}_*.png")
@@ -102,22 +107,22 @@ def extract_character_strokes(
 
     pngs = []
     for i in range(1, num_strokes + 1):
-        png_path = png_dir / f"{prefix}_{i:02d}.png"
-        if png_path.exists():
-            img = cv2.imread(str(png_path), cv2.IMREAD_UNCHANGED)
+        png_path = os.path.join(png_dir, f"{prefix}_{i:02d}.png")
+        if os.path.exists(png_path):
+            img = cv2.imread(png_path, cv2.IMREAD_UNCHANGED)
             if img is None:
                 logger.error(f"Failed to read image: {png_path}")
                 return 0
             pngs.append(img)
-            logger.debug(f"Loaded: {png_path.name} (shape={img.shape})")
+            logger.debug(f"Loaded: {os.path.basename(png_path)} (shape={img.shape})")
         else:
             logger.error(f"Cannot find: {png_path}")
             return False
 
     logger.info("Comparing differences...")
     for i in range(num_strokes):
-        output_path = (
-            output_dir / f"{character}" / f"{character}_stroke_{i + 1:02d}.svg"
+        output_path = os.path.join(
+            output_dir, character, f"{character}_stroke_{i + 1:02d}.svg"
         )
 
         if i == 0:
@@ -132,7 +137,7 @@ def extract_character_strokes(
         )
         pixel_count = cv2.countNonZero(diff_mask)
         logger.info(
-            f"Extracted stroke {i + 1}: {output_path.name} (pixels: {pixel_count}, contours: {num_contours})"
+            f"Extracted stroke {i + 1}: {os.path.basename(output_path)} (pixels: {pixel_count}, contours: {num_contours})"
         )
 
         if pixel_count == 0:
@@ -164,7 +169,7 @@ def main():
     )
     args = parser.parse_args()
 
-    extract_character_strokes(args.character, Path(args.output_dir))
+    extract_character_strokes(args.character, args.output_dir)
 
 
 if __name__ == "__main__":

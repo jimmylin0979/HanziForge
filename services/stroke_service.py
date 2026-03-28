@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Stroke service for downloading and parsing stroke order data."""
 
-import xml.etree.ElementTree as ET
 import os
-from pathlib import Path
+import xml.etree.ElementTree as ET
 from typing import Callable, Optional
 
 from download_stroke_order import StrokeOrderDownloader
@@ -28,7 +27,7 @@ class StrokeService:
     def download_stroke_order(
         self,
         character: str,
-        output_dir: Path,
+        output_dir: str,
         progress_callback: Optional[Callable[[dict], None]] = None,
     ) -> bool:
         """
@@ -42,7 +41,6 @@ class StrokeService:
         Returns:
             True if download succeeded, False otherwise.
         """
-        output_dir = Path(output_dir)
         downloader = StrokeOrderDownloader(output_dir, progress_callback)
 
         logger.info(f"Downloading stroke order for character: {character}")
@@ -50,21 +48,26 @@ class StrokeService:
 
         return success
 
-    def load_local_strokes(self, character: str, output_dir: Path) -> list[dict]:
-        output_dir = Path(os.path.join(output_dir, character))
-        svg_files = sorted(output_dir.glob(f"{character}_stroke_*.svg"))
+    def load_local_strokes(self, character: str, output_dir: str) -> list[dict]:
+        stroke_dir = os.path.join(output_dir, character)
+        svg_files = sorted(
+            f
+            for f in os.listdir(stroke_dir)
+            if f.startswith(f"{character}_stroke_") and f.endswith(".svg")
+        )
 
         logger.debug(f"Loading {len(svg_files)} strokes for character: {character}")
 
         strokes = []
         for svg_file in svg_files:
-            stroke_data = self._parse_svg_file(svg_file)
+            svg_path = os.path.join(stroke_dir, svg_file)
+            stroke_data = self._parse_svg_file(svg_path)
             if stroke_data:
                 strokes.append(stroke_data)
 
         return strokes
 
-    def _parse_svg_file(self, svg_path: Path) -> dict | None:
+    def _parse_svg_file(self, svg_path: str) -> dict | None:
         """
         Parse a single SVG file to extract path data.
 
@@ -78,7 +81,7 @@ class StrokeService:
             tree = ET.parse(svg_path)
             root = tree.getroot()
 
-            filename = svg_path.stem
+            filename = os.path.splitext(os.path.basename(svg_path))[0]
             parts = filename.rsplit("_", 2)
             if len(parts) >= 2:
                 index_str = parts[-1]
@@ -120,9 +123,7 @@ class StrokeService:
             logger.warning(f"Failed to parse SVG file: {svg_path}")
             return None
 
-    def get_stroke_order(self, character: str, output_dir: Path) -> list[dict]:
-        output_dir = Path(output_dir)
-
+    def get_stroke_order(self, character: str, output_dir: str) -> list[dict]:
         strokes = self.load_local_strokes(character, output_dir)
 
         if strokes:

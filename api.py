@@ -2,8 +2,8 @@
 """FastAPI Stroke Editor Backend."""
 
 import asyncio
+import os
 import queue
-from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.sse import ServerSentEvent, EventSourceResponse
@@ -198,7 +198,7 @@ project_state: Optional[ProjectState] = None
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
-    html_path = Path(__file__).parent / "static" / "index.html"
+    html_path = os.path.join(os.path.dirname(__file__), "static", "index.html")
     return FileResponse(html_path)
 
 
@@ -284,9 +284,7 @@ async def get_strokes(character: str):
         strokes = stroke_service.load_local_strokes(character, DEFAULT_OUTPUT_DIR)
 
     if not strokes:
-        raise HTTPException(
-            status_code=404, detail=f"No strokes found for '{character}'"
-        )
+        raise HTTPException(status_code=404, detail=f"No strokes found for '{character}'")
 
     # Convert to response format
     response_strokes = [

@@ -6,7 +6,7 @@ Follows the existing export_service.py pattern, but specifically designed
 for vector strokes from API/XML sources.
 """
 
-from pathlib import Path
+import os
 from typing import List
 
 from services.svg_parser import StrokeData
@@ -46,8 +46,8 @@ class StrokeSvgExporter:
         self,
         strokes: List[StrokeData],
         character: str,
-        output_dir: Path,
-    ) -> List[Path]:
+        output_dir: str,
+    ) -> List[str]:
         """
         Export each stroke as individual SVG files.
 
@@ -59,7 +59,9 @@ class StrokeSvgExporter:
         Returns:
             List of created file paths
         """
-        output_dir.mkdir(parents=True, exist_ok=True)
+        os.makedirs(output_dir, exist_ok=True)
+        character_dir = os.path.join(output_dir, character)
+        os.makedirs(character_dir, exist_ok=True)
         created_files = []
 
         for stroke in strokes:
@@ -67,8 +69,9 @@ class StrokeSvgExporter:
             svg_content = self._create_svg(stroke.path_d, color)
 
             filename = f"{character}_stroke_{stroke.index:02d}.svg"
-            filepath = output_dir / filename
-            filepath.write_text(svg_content, encoding="utf-8")
+            filepath = os.path.join(character_dir, filename)
+            with open(filepath, "w", encoding="utf-8") as f:
+                f.write(svg_content)
             created_files.append(filepath)
 
         return created_files
@@ -77,8 +80,8 @@ class StrokeSvgExporter:
         self,
         strokes: List[StrokeData],
         character: str,
-        output_path: Path,
-    ) -> Path:
+        output_path: str,
+    ) -> str:
         """
         Export all strokes as a single SVG file.
 
@@ -102,8 +105,9 @@ class StrokeSvgExporter:
 {chr(10).join(f"  {p}" for p in path_elements)}
 </svg>"""
 
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(svg_content, encoding="utf-8")
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(svg_content)
         return output_path
 
     def _create_svg(self, path_d: str, color: str) -> str:
@@ -126,8 +130,8 @@ class StrokeSvgExporter:
 def export_stroke_svgs(
     strokes: List[StrokeData],
     character: str,
-    output_dir: Path,
-) -> List[Path]:
+    output_dir: str,
+) -> List[str]:
     """
     Convenience function: Export strokes as individual SVG files.
 
@@ -145,8 +149,8 @@ def export_stroke_svgs(
         >>> from services.svg_exporter import export_stroke_svgs
         >>> xml = fetch_stroke_xml("高")
         >>> strokes = parse_stroke_xml(xml)
-        >>> export_stroke_svgs(strokes, "高", Path("output"))
-        [PosixPath('output/高_stroke_01.svg'), ...]
+        >>> export_stroke_svgs(strokes, "高", "output")
+        ['output/高_stroke_01.svg', ...]
     """
     exporter = StrokeSvgExporter()
     return exporter.export_individual(strokes, character, output_dir)

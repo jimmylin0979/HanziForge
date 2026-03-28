@@ -6,11 +6,11 @@ Usage:
     from services.stroke_dict_exporter import export_stroke_dicts
 
     strokes = parse_stroke_xml(xml)
-    export_stroke_dicts(strokes, "托", Path("output"))
+    export_stroke_dicts(strokes, "托", "output")
 """
 
 import json
-from pathlib import Path
+import os
 from typing import List
 
 from tools.stroke_generator import PathParser
@@ -32,8 +32,8 @@ class StrokeDictExporter:
         self,
         strokes: List[StrokeData],
         character: str,
-        output_dir: Path,
-    ) -> List[Path]:
+        output_dir: str,
+    ) -> List[str]:
         """
         Export each stroke as individual JSON files.
 
@@ -45,7 +45,7 @@ class StrokeDictExporter:
         Returns:
             List of created file paths
         """
-        output_dir.mkdir(parents=True, exist_ok=True)
+        os.makedirs(output_dir, exist_ok=True)
         created_files = []
 
         for stroke in strokes:
@@ -57,7 +57,7 @@ class StrokeDictExporter:
 
             # Export as JSON file
             filename = f"{character}_{stroke.index}.json"
-            filepath = output_dir / filename
+            filepath = os.path.join(output_dir, filename)
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(stroke_dict, f, indent=2, ensure_ascii=False)
 
@@ -74,8 +74,8 @@ class StrokeDictExporter:
 def export_stroke_dicts(
     strokes: List[StrokeData],
     character: str,
-    output_dir: Path,
-) -> List[Path]:
+    output_dir: str,
+) -> List[str]:
     """
     Convenience function: Export strokes as stroke dict JSON files.
 
@@ -93,8 +93,8 @@ def export_stroke_dicts(
         >>> from services.stroke_dict_exporter import export_stroke_dicts
         >>> xml = fetch_stroke_xml("托")
         >>> strokes = parse_stroke_xml(xml)
-        >>> export_stroke_dicts(strokes, "托", Path("output"))
-        [PosixPath('output/托_1.json'), ...]
+        >>> export_stroke_dicts(strokes, "托", "output")
+        ['output/托_1.json', ...]
     """
     exporter = StrokeDictExporter()
     return exporter.export(strokes, character, output_dir)
