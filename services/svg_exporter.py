@@ -15,7 +15,7 @@ from services.svg_parser import StrokeData
 # 常數
 # ============================================================================
 
-CANVAS_SIZE = 540
+CANVAS_SIZE = 1024
 COLORS = [
     "#FF0000",
     "#FF7F00",
@@ -94,12 +94,12 @@ class StrokeSvgExporter:
             color = COLORS[(stroke.index - 1) % len(COLORS)]
             path_elements.append(f'<path d="{stroke.path_d}" fill="{color}"/>')
 
-        svg_content = f'''<?xml version="1.0" encoding="UTF-8"?>
+        svg_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <svg width="{self.canvas_size}" height="{self.canvas_size}" 
      viewBox="0 0 {self.canvas_size} {self.canvas_size}"
      xmlns="http://www.w3.org/2000/svg">
 {chr(10).join(f"  {p}" for p in path_elements)}
-</svg>'''
+</svg>"""
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(svg_content, encoding="utf-8")

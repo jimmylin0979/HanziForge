@@ -29,7 +29,7 @@ from xml.etree import ElementTree as ET
 # ============================================================================
 
 SOURCE_VIEWBOX_SIZE = 1024
-TARGET_VIEWBOX_SIZE = 540
+TARGET_VIEWBOX_SIZE = 1024
 
 
 # ============================================================================
@@ -60,36 +60,32 @@ class StrokeXmlParser:
     # 縮放比例
     SCALE = TARGET_VIEWBOX_SIZE / SOURCE_VIEWBOX_SIZE
 
-    def __init__(self, scale_to_540: bool = True):
-        self.scale_to_540 = scale_to_540
+    def __init__(self):
+        pass
 
     def parse(self, xml_string: str) -> List[StrokeData]:
-        """
-        解析 XML 字串為筆劃資料列表
-
-        Args:
-            xml_string: XML 筆劃資料字串
-
-        Returns:
-            StrokeData 列表
-        """
         # 移除多餘的空白和換行
         xml_string = self._preprocess_xml(xml_string)
 
         # 解析 XML
         root = ET.fromstring(xml_string)
 
-        # 取得 viewBox 尺寸
-        viewbox_width = int(root.get("x", SOURCE_VIEWBOX_SIZE))
-        viewbox_height = int(root.get("y", SOURCE_VIEWBOX_SIZE))
+        # 取得 viewBox 尺寸，如果沒有則自動偵測
+        viewbox_width = root.get("x")
+        viewbox_height = root.get("y")
+
+        if viewbox_width is None or viewbox_height is None:
+            # 自動偵測實際座標範圍
+            max_coord = self._detect_max_coordinate(xml_string)
+            viewbox_width = max_coord
+            viewbox_height = max_coord
+
+        viewbox_width = int(viewbox_width)
+        viewbox_height = int(viewbox_height)
 
         # 計算縮放比例
-        if self.scale_to_540:
-            self._scale_x = TARGET_VIEWBOX_SIZE / viewbox_width
-            self._scale_y = TARGET_VIEWBOX_SIZE / viewbox_height
-        else:
-            self._scale_x = 1.0
-            self._scale_y = 1.0
+        self._scale_x = TARGET_VIEWBOX_SIZE / viewbox_width
+        self._scale_y = TARGET_VIEWBOX_SIZE / viewbox_height
 
         # 解析每個筆劃
         strokes = []
@@ -125,6 +121,13 @@ class StrokeXmlParser:
             xml_string = xml_string[1:-1]
         xml_string = re.sub(r"<!--.*?-->", "", xml_string, flags=re.DOTALL)
         return xml_string
+
+    def _detect_max_coordinate(self, xml_string: str) -> int:
+        numbers = re.findall(r"[\d.]+", xml_string)
+        if numbers:
+            max_val = max(float(n) for n in numbers if float(n) > 0)
+            return int(max_val * 1.05)
+        return SOURCE_VIEWBOX_SIZE
 
     def _parse_outline(self, outline_elem: ET.Element) -> str | None:
         """
