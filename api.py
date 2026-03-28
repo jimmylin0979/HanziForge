@@ -195,6 +195,43 @@ export_service = ExportService()
 app = FastAPI(title="Stroke Editor API")
 
 
+class StrokeInput(BaseModel):
+    character: str
+
+
+class StrokeTransform(BaseModel):
+    rotation: float = 0
+    translate_x: float = 0
+    translate_y: float = 0
+    mirror_h: bool = False
+    mirror_v: bool = False
+    scale: float = 1.0
+
+
+class StrokeUpdate(BaseModel):
+    index: int
+    transform: StrokeTransform
+
+
+class StrokeResponse(BaseModel):
+    index: int
+    path: str
+    color: str
+    rotation: float = 0
+    translate_x: float = 0
+    translate_y: float = 0
+    mirror_h: bool = False
+    mirror_v: bool = False
+    scale: float = 1.0
+
+
+class ProjectState(BaseModel):
+    character: str
+    strokes: list[StrokeResponse]
+    canvas_size: tuple[int, int] = (540, 540)
+
+
+# In-memory state
 project_state: Optional[ProjectState] = None
 
 
